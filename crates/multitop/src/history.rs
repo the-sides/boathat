@@ -64,7 +64,7 @@ impl Series {
     }
 }
 
-/// The three series a panel keeps.
+/// The sampled series a panel keeps.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct History {
     /// Busy percent across all cores, 0..=100.
@@ -77,6 +77,9 @@ pub struct History {
     /// Disk in use as a percent of total, 0..=100.
     #[serde(default)]
     pub disk: Series,
+    /// Ten-second average percentage of time with tasks stalled on I/O.
+    #[serde(default)]
+    pub io_pressure: Series,
     /// Received bytes per second.
     pub rx: Series,
     /// Transmitted bytes per second.
@@ -99,7 +102,12 @@ impl History {
         if let Some(swap) = snap.swap {
             self.swap.push(swap.pct);
         }
-        self.disk.push(snap.disk.pct);
+        if snap.disk.total > 0 {
+            self.disk.push(snap.disk.pct);
+        }
+        if let Some(pressure) = snap.io_pressure {
+            self.io_pressure.push(f64::from(pressure.some_avg10));
+        }
         self.rx.push(snap.rx_rate);
         self.tx.push(snap.tx_rate);
         // Only when there is one. Pushing a zero for "not measured" would put a

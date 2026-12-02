@@ -16,7 +16,7 @@ fn boat_view_round_trips_to_the_next_session() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("preferences/boat-view");
     assert_eq!(View::load(&path), View::Graphs);
-    for view in [View::List, View::Stats, View::Graphs, View::Disks] {
+    for view in [View::List, View::Stats, View::Graphs] {
         view.save(&path).unwrap();
         let app = super::super::boot::boot_boat_app(Vec::new(), View::load(&path));
         assert_eq!(View::current(&app), Some(view));
@@ -212,15 +212,16 @@ fn clicking_a_stopped_tile_dismisses_it_but_a_running_tile_is_only_selected() {
 }
 
 #[tokio::test]
-async fn disk_shortcuts_open_live_disk_and_docker_views() {
+async fn disk_shortcut_toggles_metrics_in_each_view_and_shift_opens_docker() {
     use multitop_agent::{proc::Usage, proc_disk::IoPressure, proto::Payload, render::Snapshot};
 
     let mut app = super::super::boot::boot_boat_app(Vec::new(), View::List);
+    reconcile(&mut app, Ok(fleet(&[("bx_disk", "idle")])));
     let (tx, _rx) = mpsc::channel(1);
-    let dims = (80, 20);
+    let dims = (100, 24);
     let (_, dims_rx) = watch::channel(dims);
     let dims_rx = std::sync::Arc::new(dims_rx);
-    let mut tasks = super::super::Tasks::new(1);
+    let mut tasks = super::super::Tasks::new(app.panels.len());
     let mut press = |app: &mut App, key, modifiers| {
         super::super::handle_key(
             KeyEvent::new(KeyCode::Char(key), modifiers),
@@ -231,42 +232,57 @@ async fn disk_shortcuts_open_live_disk_and_docker_views() {
             &mut tasks,
         );
     };
-    press(&mut app, 'd', KeyModifiers::NONE);
-    assert_eq!(View::current(&app), Some(View::Disks));
-
-    assert!(app.apply(crate::app::Msg::Packet {
-        panel: 0,
-        epoch: app.panels_epoch,
-        gen: app.panels[0].gen,
-        dims,
-        payload: Payload::Monitor(Snapshot {
-            disk: Usage::new(100 << 30, 40 << 30),
-            io_pressure: Some(IoPressure {
-                some_avg10: 35.5,
-                full_avg10: 12.0,
+    for panel in 0..app.panels.len() {
+        assert!(app.apply(crate::app::Msg::Packet {
+            panel,
+            epoch: app.panels_epoch,
+            gen: app.panels[panel].gen,
+            dims,
+            payload: Payload::Monitor(Snapshot {
+                cpu_pct: 25.0,
+                disk: Usage::new(100 << 30, 40 << 30),
+                io_pressure: Some(IoPressure {
+                    some_avg10: 35.5,
+                    full_avg10: 12.0,
+                }),
+                ..Snapshot::default()
             }),
-            ..Snapshot::default()
-        }),
-    }));
+        }));
+    }
     let mut terminal =
         ratatui::Terminal::new(ratatui::backend::TestBackend::new(dims.0, dims.1)).unwrap();
-    let frame = terminal.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
-    let text: String = frame
-        .buffer
-        .content()
-        .iter()
-        .map(ratatui::buffer::Cell::symbol)
-        .collect();
-    assert!(
-        text.contains("Disk / 40% used or reserved") && text.contains("Some 35.5%  Full 12.0%")
-    );
-
-    press(&mut app, 's', KeyModifiers::NONE);
-    assert_eq!(View::current(&app), Some(View::Stats));
-    press(&mut app, 'd', KeyModifiers::NONE);
-    assert_eq!(View::current(&app), Some(View::Disks));
+    let mut render = |app: &mut App| {
+        let frame = terminal.draw(|f| crate::ui::draw(f, app)).unwrap();
+        frame
+            .buffer
+            .content()
+            .iter()
+            .map(ratatui::buffer::Cell::symbol)
+            .collect::<String>()
+    };
+    for (view, disk, existing) in [
+        (View::List, "Disk / I/O", "40% / 36%"),
+        (View::Stats, "DSK", "CPU"),
+        (View::Graphs, "DISK 40% · I/O 36%", "CPU 25%"),
+    ] {
+        assert_eq!(View::current(&app), Some(view));
+        let text = render(&mut app);
+        assert!(text.contains(disk) && text.contains(existing), "{view:?}");
+        press(&mut app, 'd', KeyModifiers::NONE);
+        assert_eq!(View::current(&app), Some(view));
+        assert!(!render(&mut app).contains(disk), "{view:?}");
+        press(&mut app, 'd', KeyModifiers::NONE);
+        assert!(render(&mut app).contains(disk), "{view:?}");
+        press(
+            &mut app,
+            if view == View::List { 's' } else { 'g' },
+            KeyModifiers::NONE,
+        );
+    }
+    press(&mut app, 'l', KeyModifiers::NONE);
     press(&mut app, 'D', KeyModifiers::SHIFT);
     assert!(app.in_docker());
+    assert!(!app.boat.as_ref().unwrap().list_open);
 }
 
 #[test]

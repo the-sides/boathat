@@ -49,7 +49,7 @@ pub fn draw(
         || !display.hidden(StatsPanel::Disks);
     if !sidebar && display.hidden(StatsPanel::Cpu) && display.hidden(StatsPanel::Processes) {
         f.render_widget(
-            Paragraph::new("All panels hidden · 1 CPU  2 MEM  3 NET  4 PROC  5 DISKS")
+            Paragraph::new("All panels hidden · 1 CPU  2 MEM  3 NET  4 PROC  d DISKS")
                 .style(style.text()),
             area,
         );
@@ -106,7 +106,7 @@ fn draw_sidebar(
     } else if !show_memory && !show_network {
         area.height
     } else if area.height >= 12 {
-        3
+        4
     } else {
         1
     };
@@ -124,18 +124,28 @@ fn draw_sidebar(
         draw_network(f, panel, snap, network, style);
     }
     if show_disks {
-        let value = format!(
-            "Root {} / {} · {:.0}%",
-            fmt_size(snap.disk.used),
-            fmt_size(snap.disk.total),
-            snap.disk.pct
+        let io = snap.io_pressure.map_or_else(
+            || "I/O —".into(),
+            |p| format!("I/O {:.0}% (10s)", p.some_avg10),
         );
+        let disk = if snap.disk.total > 0 {
+            format!("Root {:.0}%", snap.disk.pct)
+        } else {
+            "Root —".into()
+        };
+        let value = format!("{disk} · {io}");
         let body = summary_box(f, disks, "disks", "", &value, style);
-        let (_, meter) = split_y(body, 1);
-        if meter.height > 0 {
+        if body.height > 1 && snap.disk.total > 0 {
+            let (_, space) = split_y(body, 1);
+            let free = snap.disk.total.saturating_sub(snap.disk.used);
             f.render_widget(
-                Paragraph::new(style.meter(snap.disk.pct, meter.width, USED)),
-                meter,
+                Paragraph::new(format!(
+                    "{} free / {}",
+                    fmt_size(free),
+                    fmt_size(snap.disk.total)
+                ))
+                .style(style.text()),
+                space,
             );
         }
     }

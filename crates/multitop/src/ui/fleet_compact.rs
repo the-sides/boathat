@@ -35,6 +35,13 @@ pub fn draw(
         || "unavailable".into(),
         |usage| format!("{} / {}", fmt_size(usage.used), fmt_size(usage.total)),
     );
+    let mut disk_values = snap
+        .io_pressure
+        .map_or_else(|| "I/O —".into(), |p| format!("I/O {:.0}%", p.some_avg10));
+    if snap.disk.total > 0 && area.width >= LABEL_WIDTH + VALUES_WIDTH + MIN_BAR_WIDTH {
+        let free = fmt_size(snap.disk.total.saturating_sub(snap.disk.used));
+        disk_values = format!("{free} free · {disk_values}");
+    }
     let metrics = [
         (
             !display.hidden(StatsPanel::Cpu),
@@ -67,12 +74,8 @@ pub fn draw(
         (
             !display.hidden(StatsPanel::Disks),
             "DSK",
-            Some(snap.disk.pct),
-            format!(
-                "{} / {}",
-                fmt_size(snap.disk.used),
-                fmt_size(snap.disk.total)
-            ),
+            (snap.disk.total > 0).then_some(snap.disk.pct),
+            disk_values,
             USED,
         ),
     ];

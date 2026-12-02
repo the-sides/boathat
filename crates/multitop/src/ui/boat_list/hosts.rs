@@ -9,10 +9,16 @@ use ratatui::{
     Frame,
 };
 
-use crate::{app::App, boat_fleet::State, graphs::dots_for, history::Series, panel::Panel};
+use crate::{
+    app::App,
+    boat_fleet::{State, StatsPanel},
+    graphs::dots_for,
+    history::Series,
+    panel::Panel,
+};
 
 use super::super::{ink, meters};
-use super::{compact_size, cpu, memory, MISSING};
+use super::{compact_size, cpu, disk, memory, MISSING};
 
 const HOST_ROWS: u16 = 3;
 const TABLE_ROWS: u16 = 3; // Section title, column labels and one inventory row.
@@ -98,7 +104,7 @@ fn draw_host(
     let live = panel.and_then(|panel| state.fresh_sample(panel).map(|sample| (panel, sample)));
     let sample = live.map(|(_, sample)| sample);
     let cpu = cpu(sample);
-    let status = if state.display.hide_memory {
+    let mut status = if state.display.hide_memory {
         format!("CPU {cpu}")
     } else {
         let swap = sample.and_then(|snap| snap.swap.as_ref()).map_or_else(
@@ -108,6 +114,10 @@ fn draw_host(
         let mem = memory(sample, metrics.width >= FULL_MEMORY_WIDTH);
         format!("CPU {cpu}   Memory {mem}   Swap {swap}")
     };
+    if !state.display.hidden(StatsPanel::Disks) {
+        use std::fmt::Write;
+        let _ = write!(status, "   Disk / I/O {}", disk(sample));
+    }
     let status = Span::raw(status);
     let status_width = status.width();
     f.render_widget(

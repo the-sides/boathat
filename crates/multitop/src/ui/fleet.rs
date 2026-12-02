@@ -1,8 +1,13 @@
 //! Boat tiles. Structured samples supply the visual layout; errors and other
 //! views still pass through the existing notice/scrollback composer.
 
-use crate::{app::App, boat, panel::Mode};
-use multitop_agent::fmt::fmt_size;
+use crate::{
+    app::App,
+    boat,
+    boat_fleet::{Display, StatsPanel},
+    panel::Mode,
+};
+use multitop_agent::{fmt::fmt_size, proto::Payload};
 use ratatui::{
     layout::Rect,
     text::Line,
@@ -20,7 +25,6 @@ pub fn draw(f: &mut Frame, app: &App, index: usize, area: Rect) -> Option<usize>
     let snapshot = state.fresh_sample(panel);
     let offline = boat::offline(&panel.server.host);
     let graphs = panel.mode == Mode::Graphs && !offline;
-    let disks = panel.mode == Mode::Disks;
     let sandbox = boat::identity(&panel.server.host)
         .filter(|_| graphs)
         .and_then(|id| state.inventory.iter().find(|sandbox| sandbox.id == id));
@@ -29,14 +33,12 @@ pub fn draw(f: &mut Frame, app: &App, index: usize, area: Rect) -> Option<usize>
         .as_deref()
         .or(panel.server.name.as_deref())
         .unwrap_or(&panel.server.host);
-    let swap = snapshot
-        .filter(|_| !disks && !state.display.hide_memory)
-        .map(|snap| {
-            snap.swap.map_or_else(
-                || "SWAP unavailable".into(),
-                |usage| format!("SWAP {}/{}", fmt_size(usage.used), fmt_size(usage.total)),
-            )
-        });
+    let swap = snapshot.filter(|_| !state.display.hide_memory).map(|snap| {
+        snap.swap.map_or_else(
+            || "SWAP unavailable".into(),
+            |usage| format!("SWAP {}/{}", fmt_size(usage.used), fmt_size(usage.total)),
+        )
+    });
     let suffix = if snapshot.is_none() && panel.last_monitor.is_some() && !offline {
         " | no live sample".into()
     } else {
@@ -68,7 +70,7 @@ pub fn draw(f: &mut Frame, app: &App, index: usize, area: Rect) -> Option<usize>
             content,
             &pal,
             app.graph_zoom,
-            state.display.hide_memory,
+            &state.display,
             [
                 sandbox.map(|sandbox| super::boat_list::size_label(sandbox.size())),
                 swap.as_deref(),
@@ -82,12 +84,7 @@ pub fn draw(f: &mut Frame, app: &App, index: usize, area: Rect) -> Option<usize>
             f, panel, snap, content, &pal, state,
         ));
     }
-    if let Some(snap) = snapshot.filter(|_| disks) {
-        let content = metric_area(f, panel, inner, &pal, false);
-        draw_disks(f, snap, content, &pal);
-        return Some(0);
-    }
-    if matches!(panel.mode, Mode::Monitor | Mode::Graphs | Mode::Disks) {
+    if matches!(panel.mode, Mode::Monitor | Mode::Graphs) {
         let status = panel
             .last_frame
             .as_ref()
@@ -115,41 +112,6 @@ pub fn draw(f: &mut Frame, app: &App, index: usize, area: Rect) -> Option<usize>
     let body: Vec<_> = lines.into_iter().skip(1).collect();
     f.render_widget(Paragraph::new(crate::ansi::to_text(&body)), inner);
     Some(0)
-}
-
-fn draw_disks(
-    f: &mut Frame,
-    snap: &multitop_agent::render::Snapshot,
-    area: Rect,
-    pal: &multitop_agent::palette_view::PaletteView,
-) {
-    let disk = snap.disk;
-    let (header, space) = if disk.total == 0 {
-        ("Disk / unavailable".into(), String::new())
-    } else {
-        (
-            format!("Disk / {:.0}% used or reserved", disk.pct),
-            format!(
-                "{} free / {}",
-                fmt_size(disk.total.saturating_sub(disk.used)),
-                fmt_size(disk.total)
-            ),
-        )
-    };
-    let pressure = snap.io_pressure.map_or_else(
-        || "I/O pressure unavailable".into(),
-        |p| {
-            format!(
-                "I/O stalls (10s avg)\nSome {:.1}%  Full {:.1}%",
-                p.some_avg10, p.full_avg10
-            )
-        },
-    );
-    f.render_widget(
-        Paragraph::new(format!("{header}\n{space}\n{pressure}"))
-            .style(meters::style(pal.primary())),
-        area,
-    );
 }
 
 /// Notices take fixed space from the plots instead of turning the entire tile
@@ -197,40 +159,65 @@ fn draw_graphs(
     area: Rect,
     pal: &multitop_agent::palette_view::PaletteView,
     zoom: u8,
-    hide_memory: bool,
+    display: &Display,
     [size, swap]: [Option<&str>; 2],
 ) {
-    if area.height < 2 {
-        let mut summary = format!("CPU {:.0}%", panel.history.cpu.latest().unwrap_or_default());
-        if !hide_memory {
-            use std::fmt::Write;
-            let _ = write!(
-                summary,
-                "  MEM {:.0}%",
-                panel.history.mem.latest().unwrap_or_default()
-            );
-        }
+    let history = &panel.history;
+    let (disk_pct, pressure) = match panel.last_monitor.as_ref() {
+        Some(Payload::Monitor(reading)) => (
+            (reading.disk.total > 0).then_some(reading.disk.pct),
+            reading.io_pressure.map(|p| f64::from(p.some_avg10)),
+        ),
+        _ => (history.disk.latest(), history.io_pressure.latest()),
+    };
+    let disk_pct = disk_pct.map_or_else(|| "—".into(), |p| format!("{p:.0}%"));
+    let (disk_title, disk_series) = pressure.map_or_else(
+        || (format!("DISK {disk_pct}"), &history.disk),
+        |pressure| {
+            (
+                format!("DISK {disk_pct} · I/O {pressure:.0}%"),
+                &history.io_pressure,
+            )
+        },
+    );
+    let metrics = [
+        (
+            true,
+            format!("CPU {:.0}%", history.cpu.latest().unwrap_or_default()),
+            &history.cpu,
+            size,
+        ),
+        (
+            !display.hide_memory,
+            format!("MEM {:.0}%", history.mem.latest().unwrap_or_default()),
+            &history.mem,
+            swap,
+        ),
+        (
+            !display.hidden(StatsPanel::Disks),
+            disk_title,
+            disk_series,
+            None,
+        ),
+    ];
+    let visible = metrics.into_iter().filter(|(show, ..)| *show);
+    let count = u16::try_from(visible.clone().count()).unwrap_or(1);
+    if area.height < count {
+        let summary = visible
+            .map(|(_, title, ..)| title)
+            .collect::<Vec<_>>()
+            .join("  ");
         f.render_widget(
             Paragraph::new(summary).style(meters::style(pal.primary())),
             area,
         );
         return;
     }
-    let cpu_height = if hide_memory {
-        area.height
-    } else {
-        area.height.div_ceil(2)
-    };
-    let (cpu, mem) = meters::split_y(area, cpu_height);
-    for (name, series, rect, detail) in [
-        ("CPU", &panel.history.cpu, cpu, size),
-        ("MEM", &panel.history.mem, mem, swap),
-    ] {
-        if rect.height == 0 {
-            continue;
-        }
-        let latest = series.latest().unwrap_or_default();
-        let title = format!(" {name} {latest:.0}% ");
+    let mut remaining = area;
+    for ((_, title, series, detail), sections) in visible.zip((1..=count).rev()) {
+        let (rect, below) = meters::split_y(remaining, remaining.height.div_ceil(sections));
+        remaining = below;
+        let title = format!(" {title} ");
         let framed = rect.height >= 3;
         let detail = detail.map(|detail| Line::from(format!(" {detail} ")).right_aligned());
         let title = Line::from(title);

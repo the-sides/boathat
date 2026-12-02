@@ -207,5 +207,10 @@ pub fn summary(app: &crate::app::App) -> String {
     } else {
         "m hide mem"
     };
-    format!("{view}  {memory}  t theme  c clear  C auto {auto}  G graphs  s stats  d disks | {running} up | Fleet CPU {cpu} ({reporting}/{running} reporting){hidden} | / filter  q quit")
+    let disk_key = if state.display.hidden(StatsPanel::Disks) {
+        "show"
+    } else {
+        "hide"
+    };
+    format!("{view}  {memory}  d {disk_key} disks  t theme  c clear  C auto {auto}  G graphs  s stats | {running} up | Fleet CPU {cpu} ({reporting}/{running} reporting){hidden} | / filter  q quit")
 }

@@ -361,15 +361,7 @@ impl App {
         cmds
     }
 
-    pub(crate) fn switch_disks(&mut self) -> Vec<Command> {
-        self.switch_monitor_view(Mode::Disks)
-    }
-
     pub fn switch_stats(&mut self) -> Vec<Command> {
-        self.switch_monitor_view(Mode::Monitor)
-    }
-
-    fn switch_monitor_view(&mut self, mode: Mode) -> Vec<Command> {
         self.leave_current_view();
         for i in 0..self.panels.len() {
             // A panel mid-upgrade keeps its gen valid: the in-flight task
@@ -389,7 +381,7 @@ impl App {
             // used to be the only thing preserving the completion marker, and
             // it would now also copy the pane's status header into the log and
             // duplicate it on the way back in.
-            p.mode = mode;
+            p.mode = Mode::Monitor;
             p.show_last_frame(&self.palette_view);
         }
         Vec::new()

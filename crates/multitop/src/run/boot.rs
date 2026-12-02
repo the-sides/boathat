@@ -12,12 +12,10 @@ pub(super) fn boot_boat_app(servers: Vec<Server>, view: super::boat::View) -> Ap
     state.list_open = view == super::boat::View::List;
     app.boat = Some(state);
     for panel in &mut app.panels {
-        use super::boat::View;
-        use crate::panel::Mode;
-        panel.mode = match view {
-            View::Stats => Mode::Monitor,
-            View::Disks => Mode::Disks,
-            View::List | View::Graphs => Mode::Graphs,
+        panel.mode = if view == super::boat::View::Stats {
+            crate::panel::Mode::Monitor
+        } else {
+            crate::panel::Mode::Graphs
         };
     }
     app.background = crate::background::detect();

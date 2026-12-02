@@ -20,7 +20,6 @@ pub(super) enum View {
     #[default]
     Graphs,
     Stats,
-    Disks,
 }
 
 impl View {
@@ -31,7 +30,6 @@ impl View {
         match app.panels.first()?.mode {
             Mode::Graphs => Some(Self::Graphs),
             Mode::Monitor => Some(Self::Stats),
-            Mode::Disks => Some(Self::Disks),
             _ => None,
         }
     }
@@ -40,7 +38,6 @@ impl View {
         match std::fs::read_to_string(path).as_deref().map(str::trim) {
             Ok("list") => Self::List,
             Ok("stats") => Self::Stats,
-            Ok("disks") => Self::Disks,
             _ => Self::Graphs,
         }
     }
@@ -56,7 +53,6 @@ impl View {
             Self::List => "list\n",
             Self::Graphs => "graphs\n",
             Self::Stats => "stats\n",
-            Self::Disks => "disks\n",
         };
         crate::state::write_atomic(path, value)
     }
@@ -301,6 +297,10 @@ pub(super) fn keys(key: KeyEvent, app: &mut App, dims: (u16, u16)) -> bool {
             app.rerender_all(dims);
             return true;
         }
+        if key.code == KeyCode::Char('d') {
+            state.display.toggle(StatsPanel::Disks);
+            return true;
+        }
         if in_stats_view {
             let panel = match key.code {
                 KeyCode::Char('1') => Some(StatsPanel::Cpu),
@@ -310,7 +310,6 @@ pub(super) fn keys(key: KeyEvent, app: &mut App, dims: (u16, u16)) -> bool {
                 }
                 KeyCode::Char('3') => Some(StatsPanel::Network),
                 KeyCode::Char('4') => Some(StatsPanel::Processes),
-                KeyCode::Char('5') => Some(StatsPanel::Disks),
                 _ => None,
             };
             if let Some(panel) = panel {
@@ -344,8 +343,9 @@ pub(super) fn keys(key: KeyEvent, app: &mut App, dims: (u16, u16)) -> bool {
         return false;
     }
     match key.code {
-        KeyCode::Char('d' | 'D')
-            if key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT =>
+        KeyCode::Char('D' | 'd')
+            if key.modifiers == KeyModifiers::SHIFT
+                || (key.code == KeyCode::Char('D') && key.modifiers.is_empty()) =>
         {
             state.list_open = false;
             return false;

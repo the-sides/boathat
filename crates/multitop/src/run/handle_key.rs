@@ -76,7 +76,6 @@ pub fn handle_key(
     let cmds = match key.code {
         KeyCode::Char('f' | 'F') => app.toggle_fetch(dims),
         KeyCode::Char('d') if app.boat.is_none() => app.toggle_docker(dims),
-        KeyCode::Char('d') if key.modifiers.is_empty() => app.switch_disks(),
         KeyCode::Char('D')
             if app.boat.is_none()
                 || key.modifiers.is_empty()

@@ -481,6 +481,9 @@ fn list_gives_ssh_hosts_their_own_dividers_and_sparklines() {
         .samples
         .retain(|host, _| host == "localhost");
     let missing = draw(&mut app, 100, 12);
-    assert_eq!(missing[4].trim_end(), "CPU —   Memory —   Swap —");
+    assert_eq!(
+        missing[4].trim_end(),
+        "CPU —   Memory —   Swap —   Disk / I/O —"
+    );
     assert!(missing[1].ends_with("▂▄"));
 }

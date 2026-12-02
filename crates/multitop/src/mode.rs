@@ -3,8 +3,6 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Monitor,
-    /// Root filesystem capacity and I/O pressure in the Boat dashboard.
-    Disks,
     Docker,
     Fetch,
     Upgrade,
@@ -21,7 +19,6 @@ impl Mode {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Monitor => "monitor",
-            Self::Disks => "disks",
             Self::Docker => "docker",
             Self::Fetch => "fetch",
             Self::Upgrade => "upgrade",
@@ -40,7 +37,7 @@ impl Mode {
     /// at toggle time and never repainted.
     #[must_use]
     pub const fn survives_restart(self) -> bool {
-        matches!(self, Self::Monitor | Self::Graphs | Self::Disks)
+        matches!(self, Self::Monitor | Self::Graphs)
     }
 
     /// The mode a panel actually starts in for a persisted or restored name.
@@ -66,7 +63,6 @@ impl std::str::FromStr for Mode {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "monitor" => Ok(Self::Monitor),
-            "disks" => Ok(Self::Disks),
             "docker" => Ok(Self::Docker),
             "fetch" => Ok(Self::Fetch),
             "upgrade" => Ok(Self::Upgrade),

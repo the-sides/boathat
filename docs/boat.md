@@ -87,17 +87,17 @@ Press `m` to show or hide host memory and swap across stats, graphs, the fleet
 list, and Fetch. `t` cycles themes. In the stats grid, use `:text #RRGGBB` to set
 the text color and `:text default` to restore Matcha Dark Sea's text color.
 In Stats, `1` toggles CPU, `2` toggles memory and swap, `3` toggles network,
-`4` toggles processes, and `5` toggles the disk summary. These display controls
-apply to the current session.
+`4` toggles processes. These display controls apply to the current session.
 
-Press `d` from the grid or list for live disk readings per host. Disks shows
-root filesystem utilization and available space. On Linux it also shows the
-10-second average share of time with any tasks or all non-idle tasks stalled
-on I/O. Hosts without usable pressure telemetry show it as unavailable.
-Press `s` to return to Stats or `g` for Graphs.
+Press `d` to show or hide disks in Lists, Graphs, and Stats. The list's
+Disk / I/O column shows root utilization and the share of time with tasks
+stalled on I/O over the last 10 seconds on Linux. Graphs plot I/O pressure
+when available and root utilization otherwise. The Stats disk panel shows
+both percentages and includes free space when the tile has room. Root
+utilization includes reserved space. Missing readings are shown as a dash.
 
-On first launch, Boathat opens in graph view, which shows CPU and memory.
-Later launches restore the last List, Graphs, Stats or Disks view. Graph dots
+On first launch, Boathat opens in graph view. Later launches restore the
+last List, Graphs or Stats view. Graph dots
 change color with height, from the theme's healthy color through its primary
 color to a pale crest. Missing history stays blank. Zoom groups samples by
 peak so short CPU spikes remain visible.

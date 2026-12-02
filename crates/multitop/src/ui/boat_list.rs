@@ -10,28 +10,35 @@ use ratatui::{
 };
 
 use crate::{
-    app::App, boat::Sandbox, boat_fleet::State, clock::now_epoch, layout::fit_row, panel::Panel,
+    app::App,
+    boat::Sandbox,
+    boat_fleet::{State, StatsPanel},
+    clock::now_epoch,
+    layout::fit_row,
+    panel::Panel,
 };
 
 use super::{ink, keybar::keybar_content};
 
 mod hosts;
 
-const HEADERS: [&str; 8] = [
+const HEADERS: [&str; 9] = [
     "State",
     "Time left",
     "CPU",
     "Memory",
+    "Disk / I/O",
     "Size",
     "Run time",
     "Compute $",
     "Name",
 ];
-const FULL_WIDTHS: [u16; 8] = [8, 10, 5, 13, 4, 9, 9, 8];
-const COMPACT_WIDTHS: [u16; 8] = [8, 9, 5, 6, 4, 9, 9, 8];
+const FULL_WIDTHS: [u16; 9] = [8, 10, 5, 13, 11, 4, 9, 9, 8];
+const COMPACT_WIDTHS: [u16; 9] = [8, 9, 5, 6, 11, 4, 9, 9, 8];
 const GAP: u16 = 2;
-const NAME: usize = 7;
+const NAME: usize = 8;
 const MEMORY: usize = 3;
+const DISK: usize = 4;
 const MISSING: &str = "—";
 
 pub(super) fn draw(f: &mut Frame, app: &mut App) {
@@ -94,7 +101,11 @@ fn draw_table(
         widths,
         name_width,
         full,
-    } = list_columns(usize::from(body.width), state.display.hide_memory);
+    } = list_columns(
+        usize::from(body.width),
+        state.display.hide_memory,
+        state.display.hidden(StatsPanel::Disks),
+    );
     let mut rows = Vec::new();
     let mut add_rows = |name: &str, values: [String; NAME], style: Style| {
         for (line, name) in name_lines(name, name_width).into_iter().enumerate() {
@@ -123,6 +134,7 @@ fn draw_table(
                 MISSING.into(),
                 cpu(sample),
                 memory(sample, full),
+                disk(sample),
                 MISSING.into(),
                 MISSING.into(),
                 MISSING.into(),
@@ -143,6 +155,7 @@ fn draw_table(
             time_left(boat, now),
             cpu(sample),
             memory(sample, full),
+            disk(sample),
             size_label(boat.size()).into(),
             usage.map_or_else(|| MISSING.into(), |usage| run_time(usage.seconds)),
             usage.map_or_else(|| MISSING.into(), |usage| compute_cost(usage.dollars)),
@@ -200,37 +213,26 @@ struct ListColumns {
     full: bool,
 }
 
-fn list_columns(body_width: usize, hide_memory: bool) -> ListColumns {
+fn list_columns(body_width: usize, hide_memory: bool, hide_disk: bool) -> ListColumns {
     let gap = usize::from(GAP);
-    let full_size = FULL_WIDTHS.map(usize::from).into_iter().sum::<usize>() + gap * NAME;
-    let hidden_width = if hide_memory {
-        usize::from(FULL_WIDTHS[MEMORY]) + gap
-    } else {
-        0
-    };
-    let full = body_width >= full_size - hidden_width;
+    let hidden = |index| (hide_memory && index == MEMORY) || (hide_disk && index == DISK);
+    let visible: Vec<_> = (0..HEADERS.len()).filter(|&index| !hidden(index)).collect();
+    let full_size = visible
+        .iter()
+        .map(|&i| usize::from(FULL_WIDTHS[i]))
+        .sum::<usize>()
+        + gap * (visible.len() - 1);
+    let full = body_width >= full_size;
     let widths = if full { FULL_WIDTHS } else { COMPACT_WIDTHS };
-    let mut fitting_widths = widths.map(usize::from);
-    let mut fitting_budget = body_width;
-    if hide_memory {
-        // fit_row counts a separator even for a zero-width column.
-        // Credit it back before fitting, then omit the empty column.
-        fitting_widths[MEMORY] = 0;
-        fitting_budget += gap;
-    }
-    let columns: Vec<_> = fit_row(
-        &fitting_widths,
-        gap,
-        fitting_budget,
-        if hide_memory {
-            &[4, 1, 2, 0, 6, 5]
-        } else {
-            &[4, 1, MEMORY, 2, 0, 6, 5]
-        },
-    )
-    .into_iter()
-    .filter(|&index| !hide_memory || index != MEMORY)
-    .collect();
+    let fitting_widths: Vec<_> = visible.iter().map(|&i| usize::from(widths[i])).collect();
+    let shed: Vec<_> = [5, 1, MEMORY, 2, 0, 7, 6, DISK]
+        .into_iter()
+        .filter_map(|column| visible.iter().position(|&i| i == column))
+        .collect();
+    let columns: Vec<_> = fit_row(&fitting_widths, gap, body_width, &shed)
+        .into_iter()
+        .map(|i| visible[i])
+        .collect();
     let name_width = body_width.saturating_sub(
         columns
             .iter()
@@ -304,6 +306,21 @@ fn cpu(sample: Option<&Snapshot>) -> String {
     sample
         .filter(|snap| snap.cpu_pct.is_finite())
         .map_or_else(|| MISSING.into(), |snap| format!("{:.0}%", snap.cpu_pct))
+}
+
+fn disk(sample: Option<&Snapshot>) -> String {
+    let Some(sample) = sample else {
+        return MISSING.into();
+    };
+    let used = if sample.disk.total > 0 {
+        format!("{:.0}%", sample.disk.pct)
+    } else {
+        MISSING.into()
+    };
+    let pressure = sample
+        .io_pressure
+        .map_or_else(|| MISSING.into(), |p| format!("{:.0}%", p.some_avg10));
+    format!("{used} / {pressure}")
 }
 
 fn memory(sample: Option<&Snapshot>, full: bool) -> String {
