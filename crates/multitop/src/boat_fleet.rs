@@ -207,5 +207,5 @@ pub fn summary(app: &crate::app::App) -> String {
     } else {
         "m hide mem"
     };
-    format!("{view}  {memory}  t theme  c clear  C auto {auto}  G graphs  s stats | {running} up | Fleet CPU {cpu} ({reporting}/{running} reporting){hidden} | / filter  q quit")
+    format!("{view}  {memory}  t theme  c clear  C auto {auto}  G graphs  s stats  d disks | {running} up | Fleet CPU {cpu} ({reporting}/{running} reporting){hidden} | / filter  q quit")
 }

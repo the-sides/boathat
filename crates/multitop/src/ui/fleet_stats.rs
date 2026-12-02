@@ -49,7 +49,7 @@ pub fn draw(
         || !display.hidden(StatsPanel::Disks);
     if !sidebar && display.hidden(StatsPanel::Cpu) && display.hidden(StatsPanel::Processes) {
         f.render_widget(
-            Paragraph::new("All panels hidden · 1 CPU  2 MEM  3 NET  4 PROC  d DISKS")
+            Paragraph::new("All panels hidden · 1 CPU  2 MEM  3 NET  4 PROC  5 DISKS")
                 .style(style.text()),
             area,
         );

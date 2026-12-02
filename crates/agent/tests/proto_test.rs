@@ -15,6 +15,7 @@
 use multitop_agent::docker::Row as DockerRow;
 use multitop_agent::fetch::FetchSnapshot;
 use multitop_agent::proc::{Proc, Usage};
+use multitop_agent::proc_disk::IoPressure;
 use multitop_agent::proto::{
     decode_packet, encode_packet, Payload, ProtoMode, MAGIC, MODE_DOCKER, MODE_FETCH, MODE_MONITOR,
     PROTO_VERSION,
@@ -24,6 +25,10 @@ use multitop_agent::render::{Snapshot, TempUnit};
 fn snapshot() -> Snapshot {
     Snapshot {
         swap: None,
+        io_pressure: Some(IoPressure {
+            some_avg10: 39.25,
+            full_avg10: 19.5,
+        }),
         cpu_mhz: Some(3600.0),
         proc_names: Vec::new(),
         host: "web-01 (10.0.0.4)".into(),
@@ -90,6 +95,7 @@ fn a_monitor_snapshot_survives_the_wire_intact() {
     assert_eq!(got.mem.total, snap.mem.total);
     assert_eq!(got.mem.used, snap.mem.used);
     assert_eq!(got.disk.total, snap.disk.total);
+    assert_eq!(got.io_pressure, snap.io_pressure);
     assert!((got.rx_rate - snap.rx_rate).abs() < 1.0);
     assert!((got.tx_rate - snap.tx_rate).abs() < 1.0);
     assert_eq!(got.procs.len(), 2);

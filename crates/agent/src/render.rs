@@ -66,6 +66,7 @@ pub struct Snapshot {
     pub mem: Usage,
     pub swap: Option<Usage>,
     pub disk: Usage,
+    pub io_pressure: Option<crate::proc_disk::IoPressure>,
     pub rx_rate: f64,
     pub tx_rate: f64,
     pub procs: Vec<Proc>,

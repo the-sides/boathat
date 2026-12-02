@@ -107,27 +107,17 @@ impl Panel {
                 }
             }
         }
-        // `/.../` regex — `(?i)` already via lowercasing, so just try.
-        if q.starts_with('/') && q.ends_with('/') && q.len() > 2 {
-            let pat = &q[1..q.len() - 1];
-            if let Ok(re) = regex::Regex::new(pat) {
-                let haystack = |text: &str| re.is_match(text);
-                if haystack(&self.server.host)
-                    || haystack(&self.server.user)
-                    || self.server.name.as_deref().is_some_and(haystack)
-                {
-                    return true;
-                }
-                return match self.mode {
-                    Mode::Monitor | Mode::Graphs | Mode::Alerts => self.monitor_matches(&haystack),
-                    Mode::Docker => self.docker_matches(&haystack),
-                    Mode::Fetch => self.fetch_matches(&haystack),
-                    Mode::Upgrade => self.last_upgrade.iter().any(|l| haystack(l)),
-                    Mode::Ops => self.ops_matches(&haystack),
-                };
-            }
-        }
-        let hit = |text: &str| text.to_lowercase().contains(&q);
+        let regex = q
+            .strip_prefix('/')
+            .and_then(|pattern| pattern.strip_suffix('/'))
+            .filter(|pattern| !pattern.is_empty())
+            .and_then(|pattern| regex::Regex::new(pattern).ok());
+        let hit = |text: &str| {
+            regex.as_ref().map_or_else(
+                || text.to_lowercase().contains(&q),
+                |pattern| pattern.is_match(text),
+            )
+        };
 
         if hit(&self.server.host)
             || hit(&self.server.user)
@@ -138,7 +128,7 @@ impl Panel {
         match self.mode {
             // Graphs draws the same Monitor stream, so it searches the same
             // thing. Anything else would make `G` change what `/` finds.
-            Mode::Monitor | Mode::Graphs | Mode::Alerts => self.monitor_matches(&hit),
+            Mode::Monitor | Mode::Disks | Mode::Graphs | Mode::Alerts => self.monitor_matches(&hit),
             Mode::Docker => self.docker_matches(&hit),
             Mode::Fetch => self.fetch_matches(&hit),
             Mode::Upgrade => self.last_upgrade.iter().any(|l| hit(l)),

@@ -22,6 +22,10 @@ use multitop_agent::render::{Snapshot, TempUnit};
 fn snapshot_with(procs: Vec<Proc>) -> Snapshot {
     Snapshot {
         swap: None,
+        io_pressure: Some(multitop_agent::proc_disk::IoPressure {
+            some_avg10: 39.25,
+            full_avg10: 19.5,
+        }),
         cpu_mhz: Some(3600.0),
         proc_names: Vec::new(),
         host: "host".into(),
@@ -72,4 +76,23 @@ fn a_snapshot_too_large_for_one_frame_is_dropped_and_leaves_the_stream_framed() 
         panic!("expected a Monitor payload");
     };
     multitop_testassert::assert_empty!(got.procs, "the following frame is intact");
+}
+
+#[test]
+fn a_v6_monitor_packet_keeps_swap_and_has_no_io_pressure() {
+    let mut snap = snapshot_with(Vec::new());
+    snap.swap = Some(Usage::new(16 << 30, 4 << 30));
+    let mut packet = encode_packet(&Payload::Monitor(snap.clone()));
+    // Protocol 6 ended after swap, before the pressure tag and two f32s.
+    packet.truncate(packet.len() - (1 + 2 * size_of::<f32>()));
+    packet[4] = 6;
+    let body_len = u16::try_from(packet.len() - multitop_agent::proto::HEADER_LEN).unwrap();
+    packet[6..8].copy_from_slice(&body_len.to_le_bytes());
+
+    let Payload::Monitor(got) = decode_packet(&packet).unwrap() else {
+        panic!("wrong payload kind");
+    };
+    assert_eq!(got.swap, snap.swap);
+    assert_eq!(got.disk, snap.disk);
+    assert_eq!(got.io_pressure, None);
 }

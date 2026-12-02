@@ -19,10 +19,14 @@ pub const MAGIC: &[u8; 4] = b"MTOP";
 /// 5 added the Exec mode, which moved the upgrade off raw text over `ssh -tt`
 /// and onto this framing. It is the only mode that travels in both directions.
 /// 6 appends optional swap capacity and usage to Monitor snapshots.
-pub const PROTO_VERSION: u8 = 6;
+/// 7 appends optional Linux I/O pressure to Monitor snapshots.
+pub const PROTO_VERSION: u8 = 7;
 
 /// First protocol carrying optional swap allocation and usage.
 pub const SWAP_MIN_VERSION: u8 = 6;
+
+/// First protocol carrying I/O pressure.
+pub const IO_PRESSURE_MIN_VERSION: u8 = 7;
 
 /// The version that introduced [`ProtoMode::Exec`].
 ///
@@ -41,7 +45,7 @@ pub const PROTO_MIN_VERSION: u8 = 2;
 /// the receiver allocate.
 pub const MAX_AGENT_VERSION_LEN: usize = 64;
 
-/// Highest proto version Hello will accept. Current wire is 5; 20 leaves headroom
+/// Highest proto version Hello will accept. 20 leaves headroom
 /// without letting a garbage 255 negotiate.
 pub const MAX_PROTO_VERSION: u8 = 20;
 

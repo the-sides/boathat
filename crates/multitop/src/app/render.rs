@@ -56,7 +56,7 @@ impl App {
         let vault_locked = self.vault.is_some() && matches!(self.vault_state, VaultState::Locked);
         for panel in &mut self.panels {
             match panel.mode {
-                Mode::Monitor => {
+                Mode::Monitor | Mode::Disks => {
                     if let Some(payload) = &panel.last_monitor {
                         let lines = crate::render_payload::render_payload(payload, dims, sort, pal);
                         panel.show_frame(lines);

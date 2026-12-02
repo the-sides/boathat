@@ -14,7 +14,8 @@ use crate::fetch::FetchSnapshot;
 use crate::proto::Payload;
 use crate::render::{Snapshot, TempUnit};
 
-const SWAP_TRAILER_MAX: usize = 1 + 2 * std::mem::size_of::<u64>();
+// Tag and up to two values for each of the swap and I/O pressure readings.
+const MONITOR_TRAILER_MAX: usize = 2 + 2 * size_of::<u64>() + 2 * size_of::<f32>();
 
 #[must_use]
 pub fn encode_packet(payload: &Payload) -> Vec<u8> {
@@ -147,6 +148,11 @@ fn encode_snapshot(snap: &Snapshot, buf: &mut Vec<u8>) {
         buf.extend_from_slice(&swap.total.to_le_bytes());
         buf.extend_from_slice(&swap.used.to_le_bytes());
     }
+    buf.push(u8::from(snap.io_pressure.is_some()));
+    if let Some(pressure) = snap.io_pressure {
+        buf.extend_from_slice(&pressure.some_avg10.to_le_bytes());
+        buf.extend_from_slice(&pressure.full_avg10.to_le_bytes());
+    }
 }
 
 fn encode_docker(host: &str, rows: &[DockerRow], buf: &mut Vec<u8>) {
@@ -180,7 +186,7 @@ fn encode_docker(host: &str, rows: &[DockerRow], buf: &mut Vec<u8>) {
     buf[count_pos..count_pos + 2].copy_from_slice(&written.to_le_bytes());
 }
 
-/// The filter's name list, written last.
+/// The filter's name list, followed by versioned trailers.
 ///
 /// Last on purpose: everything before it is what protocol 3 already sent, so a
 /// reader that stops here has still read a whole, correct snapshot. That is
@@ -197,10 +203,10 @@ fn encode_proc_names(names: &[crate::proc_name::ProcName], buf: &mut Vec<u8>) {
         }
         let before = buf.len();
         encode_str(name, buf);
-        if buf.len() - HEADER_LEN > MAX_PAYLOAD - SWAP_TRAILER_MAX {
+        if buf.len() - HEADER_LEN > MAX_PAYLOAD - MONITOR_TRAILER_MAX {
             // Drop it whole rather than half, the same rule the Docker rows
             // follow. A truncated string here would desynchronise every field
-            // after it. Reserve room for the optional swap trailer too.
+            // after it. Reserve room for the optional readings too.
             buf.truncate(before);
             break;
         }

@@ -20,6 +20,7 @@ pub fn draw(f: &mut Frame, app: &App, index: usize, area: Rect) -> Option<usize>
     let snapshot = state.fresh_sample(panel);
     let offline = boat::offline(&panel.server.host);
     let graphs = panel.mode == Mode::Graphs && !offline;
+    let disks = panel.mode == Mode::Disks;
     let sandbox = boat::identity(&panel.server.host)
         .filter(|_| graphs)
         .and_then(|id| state.inventory.iter().find(|sandbox| sandbox.id == id));
@@ -28,18 +29,20 @@ pub fn draw(f: &mut Frame, app: &App, index: usize, area: Rect) -> Option<usize>
         .as_deref()
         .or(panel.server.name.as_deref())
         .unwrap_or(&panel.server.host);
-    let swap = snapshot.filter(|_| !state.display.hide_memory).map(|snap| {
-        snap.swap.map_or_else(
-            || "SWAP unavailable".into(),
-            |usage| format!("SWAP {}/{}", fmt_size(usage.used), fmt_size(usage.total)),
-        )
-    });
-    let suffix = if let Some(swap) = swap.as_deref().filter(|_| !graphs) {
-        format!(" | {swap}")
-    } else if snapshot.is_none() && panel.last_monitor.is_some() && !offline {
+    let swap = snapshot
+        .filter(|_| !disks && !state.display.hide_memory)
+        .map(|snap| {
+            snap.swap.map_or_else(
+                || "SWAP unavailable".into(),
+                |usage| format!("SWAP {}/{}", fmt_size(usage.used), fmt_size(usage.total)),
+            )
+        });
+    let suffix = if snapshot.is_none() && panel.last_monitor.is_some() && !offline {
         " | no live sample".into()
     } else {
-        String::new()
+        swap.as_deref()
+            .filter(|_| !graphs)
+            .map_or_else(String::new, |swap| format!(" | {swap}"))
     };
     let name = crate::layout::fit_banner(
         "",
@@ -79,7 +82,12 @@ pub fn draw(f: &mut Frame, app: &App, index: usize, area: Rect) -> Option<usize>
             f, panel, snap, content, &pal, state,
         ));
     }
-    if matches!(panel.mode, Mode::Monitor | Mode::Graphs) {
+    if let Some(snap) = snapshot.filter(|_| disks) {
+        let content = metric_area(f, panel, inner, &pal, false);
+        draw_disks(f, snap, content, &pal);
+        return Some(0);
+    }
+    if matches!(panel.mode, Mode::Monitor | Mode::Graphs | Mode::Disks) {
         let status = panel
             .last_frame
             .as_ref()
@@ -107,6 +115,41 @@ pub fn draw(f: &mut Frame, app: &App, index: usize, area: Rect) -> Option<usize>
     let body: Vec<_> = lines.into_iter().skip(1).collect();
     f.render_widget(Paragraph::new(crate::ansi::to_text(&body)), inner);
     Some(0)
+}
+
+fn draw_disks(
+    f: &mut Frame,
+    snap: &multitop_agent::render::Snapshot,
+    area: Rect,
+    pal: &multitop_agent::palette_view::PaletteView,
+) {
+    let disk = snap.disk;
+    let (header, space) = if disk.total == 0 {
+        ("Disk / unavailable".into(), String::new())
+    } else {
+        (
+            format!("Disk / {:.0}% used or reserved", disk.pct),
+            format!(
+                "{} free / {}",
+                fmt_size(disk.total.saturating_sub(disk.used)),
+                fmt_size(disk.total)
+            ),
+        )
+    };
+    let pressure = snap.io_pressure.map_or_else(
+        || "I/O pressure unavailable".into(),
+        |p| {
+            format!(
+                "I/O stalls (10s avg)\nSome {:.1}%  Full {:.1}%",
+                p.some_avg10, p.full_avg10
+            )
+        },
+    );
+    f.render_widget(
+        Paragraph::new(format!("{header}\n{space}\n{pressure}"))
+            .style(meters::style(pal.primary())),
+        area,
+    );
 }
 
 /// Notices take fixed space from the plots instead of turning the entire tile

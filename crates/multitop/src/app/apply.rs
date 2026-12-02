@@ -128,7 +128,7 @@ impl App {
                 let lines = crate::render_payload::render_payload(payload, dims, sort, pal);
                 p.last_frame = Some(lines.clone());
                 match p.mode {
-                    Mode::Monitor => p.show_frame(lines),
+                    Mode::Monitor | Mode::Disks => p.show_frame(lines),
                     Mode::Graphs => {
                         let g = crate::graphs::render_graphs(
                             &p.history,
@@ -219,7 +219,9 @@ impl App {
         }
         p.last_frame = Some(lines);
         // Only paint it if stats is what the user is looking at.
-        if p.mode == Mode::Monitor || (self.boat.is_some() && p.mode == Mode::Graphs) {
+        if p.mode == Mode::Monitor
+            || (self.boat.is_some() && matches!(p.mode, Mode::Graphs | Mode::Disks))
+        {
             p.show_last_frame(&self.palette_view);
             true
         } else {

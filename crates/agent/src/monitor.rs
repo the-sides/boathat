@@ -88,6 +88,7 @@ impl Monitor {
         snap.mem = proc::get_memory();
         snap.swap = crate::swap::sample();
         snap.disk = proc::get_disk();
+        snap.io_pressure = crate::proc_disk::get_io_pressure();
         snap.rx_rate = rate(net.rx, self.prev_net.rx);
         snap.tx_rate = rate(net.tx, self.prev_net.tx);
 

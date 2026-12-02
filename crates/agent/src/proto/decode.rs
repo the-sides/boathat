@@ -6,8 +6,8 @@
 //! unreachable.
 
 use super::{
-    EXEC_MIN_VERSION, HEADER_LEN, MAGIC, MODE_DOCKER, MODE_EXEC, MODE_FETCH, MODE_HELLO,
-    MODE_MONITOR, SWAP_MIN_VERSION,
+    EXEC_MIN_VERSION, HEADER_LEN, IO_PRESSURE_MIN_VERSION, MAGIC, MODE_DOCKER, MODE_EXEC,
+    MODE_FETCH, MODE_HELLO, MODE_MONITOR, SWAP_MIN_VERSION,
 };
 use crate::docker::Row as DockerRow;
 use crate::fetch::FetchSnapshot;
@@ -160,6 +160,23 @@ fn decode_snapshot(cur: &mut Cursor, version: u8) -> Option<Snapshot> {
         None
     };
 
+    let io_pressure = if version >= IO_PRESSURE_MIN_VERSION {
+        match cur.read_u8()? {
+            0 => None,
+            1 => Some(crate::proc_disk::IoPressure {
+                some_avg10: cur.read_f32()?,
+                full_avg10: cur.read_f32()?,
+            }),
+            _ => return None,
+        }
+        .filter(|pressure| {
+            (0.0..=100.0).contains(&pressure.some_avg10)
+                && (0.0..=100.0).contains(&pressure.full_avg10)
+        })
+    } else {
+        None
+    };
+
     Some(Snapshot {
         host,
         agent_version,
@@ -171,6 +188,7 @@ fn decode_snapshot(cur: &mut Cursor, version: u8) -> Option<Snapshot> {
         mem: Usage::new(mem_total, mem_used),
         swap,
         disk: Usage::new(disk_total, disk_used),
+        io_pressure,
         rx_rate,
         tx_rate,
         procs,

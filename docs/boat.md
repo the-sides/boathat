@@ -34,7 +34,7 @@ name = "Home box"
 
 The connection uses ordinary SSH and your existing SSH keys and settings.
 `port` defaults to 22. Boathat uses the connection fields and display name for
-monitoring. Press `D` from the grid for Docker stats if the SSH user can read
+monitoring. Press `Shift+d` for Docker stats if the SSH user can read
 the Docker socket. Configured hosts stay in the grid and show up as SSH rows
 in the list. Lease, size and cost apply to Boat sandboxes.
 
@@ -87,11 +87,17 @@ Press `m` to show or hide host memory and swap across stats, graphs, the fleet
 list, and Fetch. `t` cycles themes. In the stats grid, use `:text #RRGGBB` to set
 the text color and `:text default` to restore Matcha Dark Sea's text color.
 In Stats, `1` toggles CPU, `2` toggles memory and swap, `3` toggles network,
-`4` toggles processes, and `d` toggles disks. Use `D` to open Docker from
-Stats. These display controls apply to the current session.
+`4` toggles processes, and `5` toggles the disk summary. These display controls
+apply to the current session.
+
+Press `d` from the grid or list for live disk readings per host. Disks shows
+root filesystem utilization and available space. On Linux it also shows the
+10-second average share of time with any tasks or all non-idle tasks stalled
+on I/O. Hosts without usable pressure telemetry show it as unavailable.
+Press `s` to return to Stats or `g` for Graphs.
 
 On first launch, Boathat opens in graph view, which shows CPU and memory.
-Later launches restore the last List, Graphs or Stats view. Graph dots
+Later launches restore the last List, Graphs, Stats or Disks view. Graph dots
 change color with height, from the theme's healthy color through its primary
 color to a pale crest. Missing history stays blank. Zoom groups samples by
 peak so short CPU spikes remain visible.

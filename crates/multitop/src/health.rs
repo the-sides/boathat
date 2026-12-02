@@ -117,6 +117,7 @@ mod tests {
             temp_unit: multitop_agent::render::TempUnit::C,
             mem: Usage::new(100, mem_pct),
             disk: Usage::new(100, disk_pct),
+            io_pressure: None,
             rx_rate: 0.0,
             tx_rate: 0.0,
             procs: vec![],
