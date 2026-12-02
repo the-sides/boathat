@@ -25,7 +25,8 @@ pub fn draw(f: &mut Frame, app: &App, index: usize, area: Rect) -> Option<usize>
     let state = app.boat.as_ref()?;
     let snapshot = state.fresh_sample(panel);
     let offline = boat::offline(&panel.server.host);
-    let graphs = panel.mode == Mode::Graphs && !offline;
+    let compact = state.is_compact_boat(app, panel);
+    let graphs = (panel.mode == Mode::Graphs || compact) && !offline;
     let sandbox = boat::identity(&panel.server.host)
         .filter(|_| graphs)
         .and_then(|id| state.inventory.iter().find(|sandbox| sandbox.id == id));
@@ -72,14 +73,15 @@ pub fn draw(f: &mut Frame, app: &App, index: usize, area: Rect) -> Option<usize>
             &pal,
             app.graph_zoom,
             &state.display,
-            [
-                sandbox.map(|sandbox| super::boat_list::size_label(sandbox.size())),
-                swap.as_deref(),
-            ],
+            GraphDetails {
+                size: sandbox.map(|sandbox| super::boat_list::size_label(sandbox.size())),
+                swap: swap.as_deref(),
+                compact,
+            },
         );
         return Some(0);
     }
-    if let Some(snap) = snapshot.filter(|_| panel.mode == Mode::Monitor) {
+    if let Some(snap) = snapshot.filter(|_| !graphs && panel.mode == Mode::Monitor) {
         let content = metric_area(f, panel, inner, &pal, false);
         return Some(super::fleet_stats::draw(
             f, panel, snap, content, &pal, state,
@@ -175,6 +177,13 @@ pub(super) fn disk_metric<'a>(
     }
 }
 
+#[derive(Clone, Copy)]
+struct GraphDetails<'a> {
+    size: Option<&'a str>,
+    swap: Option<&'a str>,
+    compact: bool,
+}
+
 fn draw_graphs(
     f: &mut Frame,
     panel: &crate::panel::Panel,
@@ -182,7 +191,7 @@ fn draw_graphs(
     pal: &multitop_agent::palette_view::PaletteView,
     zoom: u8,
     display: &Display,
-    [size, swap]: [Option<&str>; 2],
+    details: GraphDetails<'_>,
 ) {
     let history = &panel.history;
     let snapshot = match panel.last_monitor.as_ref() {
@@ -192,19 +201,19 @@ fn draw_graphs(
     let (disk_title, disk_series) = disk_metric(snapshot, history);
     let metrics = [
         (
-            true,
+            !details.compact || !display.hidden(StatsPanel::Cpu),
             format!("CPU {:.0}%", history.cpu.latest().unwrap_or_default()),
             Some(&history.cpu),
-            size,
+            details.size,
         ),
         (
             !display.hide_memory,
             format!("MEM {:.0}%", history.mem.latest().unwrap_or_default()),
             Some(&history.mem),
-            swap,
+            details.swap,
         ),
         (
-            !display.hidden(StatsPanel::Disks),
+            !details.compact && !display.hidden(StatsPanel::Disks),
             disk_title,
             disk_series,
             None,
@@ -212,7 +221,8 @@ fn draw_graphs(
     ];
     let visible = metrics.into_iter().filter(|(show, ..)| *show);
     let count = u16::try_from(visible.clone().count()).unwrap_or(1);
-    if area.height < count {
+    let columns = details.compact && area.height < count && area.width >= 12 * count;
+    if area.height < count && !columns {
         let summary = visible
             .map(|(_, title, ..)| title)
             .collect::<Vec<_>>()
@@ -223,33 +233,67 @@ fn draw_graphs(
         );
         return;
     }
+    // A compact tile can have only one row per metric. Put the title beside
+    // its plot when stacking titles over plots would use up those rows.
+    let inline = details.compact && area.height < if columns { 2 } else { count * 2 };
     let mut remaining = area;
     for ((_, title, series, detail), sections) in visible.zip((1..=count).rev()) {
-        let (rect, below) = meters::split_y(remaining, remaining.height.div_ceil(sections));
-        remaining = below;
-        let title = format!(" {title} ");
-        let framed = rect.height >= 3;
-        let detail = detail.map(|detail| Line::from(format!(" {detail} ")).right_aligned());
-        let title = Line::from(title);
-        let detail = detail.filter(|detail| {
-            let available = usize::from(rect.width).saturating_sub(usize::from(framed) * 2);
-            title.width() + detail.width() < available
-        });
-        let mut block = if framed {
-            meters::block(title, pal)
+        let (rect, leftover) = if columns {
+            meters::split_x(remaining, remaining.width.div_ceil(sections))
         } else {
-            Block::new()
-                .title_top(title)
-                .title_style(meters::style(pal.primary()))
+            meters::split_y(remaining, remaining.height.div_ceil(sections))
         };
-        if let Some(detail) = detail {
-            block = block.title_top(detail);
-        }
-        let plot = block.inner(rect);
-        f.render_widget(block, rect);
-        if let Some(series) = series {
+        remaining = leftover;
+        let title = format!(" {title} ");
+        let plot = if inline {
+            let width = rect.width;
+            let extra = detail.map(|detail| format!("{title}· {detail} "));
+            let title = extra
+                .filter(|title| Line::from(title.as_str()).width() + 8 <= usize::from(width))
+                .unwrap_or(title);
+            let title_width = u16::try_from(Line::from(title.as_str()).width()).unwrap_or(width);
+            let (label, plot) = meters::split_x(rect, title_width);
+            f.render_widget(
+                Paragraph::new(title).style(meters::style(pal.primary())),
+                label,
+            );
+            plot
+        } else {
+            draw_graph_heading(f, rect, title, detail, pal)
+        };
+        if let Some(series) = series.filter(|_| !plot.is_empty()) {
             let samples = meters::samples(series, plot.width, zoom);
             meters::plot(f, plot, &samples, pal);
         }
     }
+}
+
+fn draw_graph_heading(
+    f: &mut Frame,
+    rect: Rect,
+    title: String,
+    detail: Option<&str>,
+    pal: &multitop_agent::palette_view::PaletteView,
+) -> Rect {
+    let framed = rect.height >= 3;
+    let title = Line::from(title);
+    let detail = detail
+        .map(|detail| Line::from(format!(" {detail} ")).right_aligned())
+        .filter(|detail| {
+            let available = usize::from(rect.width).saturating_sub(usize::from(framed) * 2);
+            title.width() + detail.width() < available
+        });
+    let mut block = if framed {
+        meters::block(title, pal)
+    } else {
+        Block::new()
+            .title_top(title)
+            .title_style(meters::style(pal.primary()))
+    };
+    if let Some(detail) = detail {
+        block = block.title_top(detail);
+    }
+    let plot = block.inner(rect);
+    f.render_widget(block, rect);
+    plot
 }

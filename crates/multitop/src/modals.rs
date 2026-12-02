@@ -255,6 +255,7 @@ pub(crate) fn draw_boat_help(f: &mut Frame, theme: &PaletteView) {
             ("l", "switch between list and grid"),
             ("G", "CPU and memory graphs"),
             ("s", "stats grid"),
+            ("b", "Stats: toggle compact Boat graphs"),
             ("1 / 2", "Stats: toggle CPU / memory"),
             ("3 / 4", "Stats: toggle network / processes"),
             ("d", "show or hide disk and I/O metrics"),

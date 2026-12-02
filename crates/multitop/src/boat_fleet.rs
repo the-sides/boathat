@@ -9,6 +9,38 @@ use crate::config::Server;
 use crate::panel::Panel;
 use multitop_agent::{proto::Payload, render::Snapshot};
 
+use ratatui::backend::WindowSize;
+
+pub(crate) struct CompactTile {
+    pub(crate) min_columns: u16,
+    pub(crate) max_rows: u16,
+}
+
+impl Default for CompactTile {
+    fn default() -> Self {
+        Self {
+            min_columns: 60,
+            max_rows: 7,
+        }
+    }
+}
+
+impl From<WindowSize> for CompactTile {
+    fn from(size: WindowSize) -> Self {
+        let mut tile = Self::default();
+        if size.pixels.width != 0 && size.columns_rows.width != 0 {
+            let columns =
+                (600 * u32::from(size.columns_rows.width)).div_ceil(u32::from(size.pixels.width));
+            tile.min_columns = u16::try_from(columns).unwrap_or(u16::MAX);
+        }
+        if size.pixels.height != 0 && size.columns_rows.height != 0 {
+            let rows = 140 * u32::from(size.columns_rows.height) / u32::from(size.pixels.height);
+            tile.max_rows = u16::try_from(rows).unwrap_or(u16::MAX);
+        }
+        tile
+    }
+}
+
 #[derive(Default)]
 pub struct State {
     pub(crate) ssh_servers: Vec<Server>,
@@ -18,6 +50,7 @@ pub struct State {
     pub(crate) usage: BTreeMap<String, Usage>,
     pub auto_clear: bool,
     pub(crate) display: Display,
+    pub(crate) compact_tile: CompactTile,
     pub list_open: bool,
     pub list_scroll: usize,
     pub discovery_notice: Option<String>,
@@ -33,11 +66,22 @@ pub(crate) enum StatsPanel {
     Disks,
 }
 
-#[derive(Default)]
 pub(crate) struct Display {
     pub(crate) hide_memory: bool,
+    pub(crate) compact_boats: bool,
     hidden_panels: u8,
     pub(crate) stats_text: Option<multitop_agent::surface::Rgb>,
+}
+
+impl Default for Display {
+    fn default() -> Self {
+        Self {
+            hide_memory: false,
+            compact_boats: false,
+            hidden_panels: 1 << StatsPanel::Disks as u8,
+            stats_text: None,
+        }
+    }
 }
 
 impl Display {
@@ -62,6 +106,21 @@ pub(crate) fn panel_key(server: &Server) -> Cow<'_, str> {
 }
 
 impl State {
+    fn showing_stats(&self, app: &crate::app::App) -> bool {
+        !self.list_open
+            && app
+                .panels
+                .first()
+                .is_some_and(|panel| panel.mode == crate::panel::Mode::Monitor)
+    }
+
+    pub(crate) fn is_compact_boat(&self, app: &crate::app::App, panel: &Panel) -> bool {
+        self.display.compact_boats
+            && panel.mode == crate::panel::Mode::Monitor
+            && identity(&panel.server.host).is_some()
+            && self.showing_stats(app)
+    }
+
     pub(crate) fn new(ssh_servers: Vec<Server>) -> Self {
         Self {
             ssh_servers,
@@ -212,5 +271,14 @@ pub fn summary(app: &crate::app::App) -> String {
     } else {
         "hide"
     };
-    format!("{view}  {memory}  d {disk_key} disks  t theme  c clear  C auto {auto}  G graphs  s stats | {running} up | Fleet CPU {cpu} ({reporting}/{running} reporting){hidden} | / filter  q quit")
+    let compact = if state.showing_stats(app) {
+        if state.display.compact_boats {
+            "  b full boats"
+        } else {
+            "  b compact boats"
+        }
+    } else {
+        ""
+    };
+    format!("{view}{compact}  {memory}  d {disk_key} disks  t theme  c clear  C auto {auto}  G graphs  s stats | {running} up | Fleet CPU {cpu} ({reporting}/{running} reporting){hidden} | / filter  q quit")
 }

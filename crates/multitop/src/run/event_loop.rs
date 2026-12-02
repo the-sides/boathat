@@ -116,9 +116,7 @@ fn handle_mouse(
     let term_area = Rect::new(0, 0, w, h);
     // The same list `ui::draw` lays the grid out from, so the rectangles
     // being tested are the ones on screen.
-    let Some(target_panel) =
-        panel_at_pos(mouse.column, mouse.row, term_area, &app.filtered_indices())
-    else {
+    let Some(target_panel) = visible_panel_at_pos(app, mouse.column, mouse.row, term_area) else {
         return false;
     };
     match mouse.kind {
@@ -232,6 +230,19 @@ where
         .or_else(|| dims.last_size())
 }
 
+fn update_compact_tile_size<B: ratatui::backend::Backend>(
+    terminal: &mut ratatui::Terminal<B>,
+    app: &mut App,
+) {
+    if let Some(state) = &mut app.boat {
+        state.compact_tile = terminal
+            .backend_mut()
+            .window_size()
+            .map(Into::into)
+            .unwrap_or_default();
+    }
+}
+
 /// The terminal event loop.
 pub async fn event_loop<B, S>(
     terminal: &mut ratatui::Terminal<B>,
@@ -299,6 +310,7 @@ where
             boot_app(&servers, &config_path, initial_theme.as_deref())
         }
     };
+    update_compact_tile_size(terminal, &mut app);
     let (tx, mut rx) = mpsc::channel::<Msg>(512);
     let mut tasks = Tasks::new(app.panels.len());
 
@@ -335,6 +347,7 @@ where
                 SignalAction::Resumed => {
                     super::terminal::reclaim_terminal();
                     let _ = terminal.clear();
+                    update_compact_tile_size(terminal, &mut app);
                     refit(terminal, &mut dims, &mut app);
                     dirty = true;
                 }
@@ -373,6 +386,7 @@ where
                     }
                     Some(Ok(Event::Resize(..))) => {
                         diag.set_phase(Phase::Resizing);
+                        update_compact_tile_size(terminal, &mut app);
                         resize_at = Some(Instant::now() + RESIZE_DEBOUNCE);
                         dirty = true;
                     }
@@ -431,13 +445,20 @@ where
 /// row, which is the row that invites clicking.
 #[must_use]
 pub fn panel_at_pos(x: u16, y: u16, total_area: Rect, shown: &[usize]) -> Option<usize> {
-    if shown.is_empty() {
-        return None;
-    }
     let (areas, _) = crate::ui::regions(total_area, shown.len());
+    hit_panel(x, y, shown, &areas)
+}
+
+pub(super) fn visible_panel_at_pos(app: &App, x: u16, y: u16, total_area: Rect) -> Option<usize> {
+    let shown = app.filtered_indices();
+    let (areas, _) = crate::ui::panel_regions(app, total_area, &shown);
+    hit_panel(x, y, &shown, &areas)
+}
+
+fn hit_panel(x: u16, y: u16, shown: &[usize], areas: &[Rect]) -> Option<usize> {
     areas
         .iter()
-        .position(|a| x >= a.x && x < a.x + a.width && y >= a.y && y < a.y + a.height)
+        .position(|area| area.contains(ratatui::layout::Position { x, y }))
         .and_then(|slot| shown.get(slot).copied())
 }
 

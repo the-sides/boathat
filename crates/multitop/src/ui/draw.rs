@@ -2,7 +2,7 @@ use crate::ansi;
 use crate::app::App;
 use crate::modals::Waiting;
 use crate::ui::keybar::{badge_span, keybar_content};
-use crate::ui::layout::{regions, SIDE_MARGIN};
+use crate::ui::layout::{panel_regions, SIDE_MARGIN};
 use crate::ui::windowing::pane_lines;
 use multitop_agent::palette_view::PaletteView;
 use ratatui::layout::Rect;
@@ -122,12 +122,15 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         draw_modals(f, app);
         return;
     }
-    let (panel_areas, keybar) = regions(f.area(), shown.len());
+    let (panel_areas, keybar) = panel_regions(app, f.area(), &shown);
     let bg_color = crate::ui::ink(theme.bar.bg);
 
     // Collected rather than written in the loop, which holds `app` immutably.
     let mut effective_offsets: Vec<(usize, usize)> = Vec::with_capacity(shown.len());
     for (&idx, area) in shown.iter().zip(&panel_areas) {
+        if area.is_empty() {
+            continue;
+        }
         if let Some(offset) = super::fleet::draw(f, app, idx, *area) {
             effective_offsets.push((idx, offset));
             continue;

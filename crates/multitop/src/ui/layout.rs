@@ -48,23 +48,82 @@ fn grid_columns(body: Rect, panels: usize) -> usize {
 /// Split the screen into one region per panel plus the key bar.
 #[must_use]
 pub fn regions(area: Rect, panels: usize) -> (Vec<Rect>, Rect) {
-    let [body, keybar] =
-        Layout::vertical([Constraint::Min(0), Constraint::Length(KEYBAR_H)]).areas(area);
+    let [body, keybar] = body_and_keybar(area);
+    (host_grid(body, panels), keybar)
+}
+
+fn body_and_keybar(area: Rect) -> [Rect; 2] {
+    Layout::vertical([Constraint::Min(0), Constraint::Length(KEYBAR_H)]).areas(area)
+}
+
+fn host_grid(body: Rect, panels: usize) -> Vec<Rect> {
     if panels == 0 {
-        return (Vec::new(), keybar);
+        return Vec::new();
     }
-    let columns = grid_columns(body, panels);
+    tile_grid(body, panels, grid_columns(body, panels), true)
+}
+
+fn tile_grid(body: Rect, panels: usize, columns: usize, stretch_last_row: bool) -> Vec<Rect> {
     let rows = panels.div_ceil(columns);
     let grid_rows: u32 = u32::try_from(rows).unwrap_or(u32::MAX);
     let v_chunks = Layout::vertical(vec![Constraint::Ratio(1, grid_rows); rows]).split(body);
     let mut rects = Vec::with_capacity(panels);
     for (r_idx, row_rect) in v_chunks.iter().enumerate() {
-        // The last row shares its whole width among its remaining tiles.
         let row_count = (panels - r_idx * columns).min(columns);
-        let grid_cols = u32::try_from(row_count).unwrap_or(u32::MAX);
+        let slots = if stretch_last_row { row_count } else { columns };
+        let grid_cols = u32::try_from(slots).unwrap_or(u32::MAX);
         let h_chunks =
-            Layout::horizontal(vec![Constraint::Ratio(1, grid_cols); row_count]).split(*row_rect);
-        rects.extend(h_chunks.iter().copied());
+            Layout::horizontal(vec![Constraint::Ratio(1, grid_cols); slots]).split(*row_rect);
+        rects.extend(h_chunks.iter().take(row_count).copied());
+    }
+    rects
+}
+
+pub fn panel_regions(app: &crate::app::App, area: Rect, shown: &[usize]) -> (Vec<Rect>, Rect) {
+    let Some(state) = app
+        .boat
+        .as_ref()
+        .filter(|state| state.display.compact_boats)
+    else {
+        return regions(area, shown.len());
+    };
+    let (boats, hosts): (Vec<_>, Vec<_>) =
+        (0..shown.len()).partition(|&slot| state.is_compact_boat(app, &app.panels[shown[slot]]));
+    if boats.is_empty() {
+        return regions(area, shown.len());
+    }
+
+    let [body, keybar] = body_and_keybar(area);
+    let columns = usize::from((body.width / state.compact_tile.min_columns).max(1));
+    let rows = boats.len().div_ceil(columns);
+    let boat_height = rows.saturating_mul(usize::from(state.compact_tile.max_rows));
+    // Crowded fleets can shrink their rows while leaving room for hardware stats.
+    let host_min = if hosts.is_empty() {
+        0
+    } else {
+        (FULL_METRIC_HEIGHT + TILE_BORDER).min(body.height / 2)
+    };
+    let boat_height = body
+        .height
+        .saturating_sub(host_min)
+        .min(u16::try_from(boat_height).unwrap_or(u16::MAX));
+    let host_height = if hosts.is_empty() {
+        0
+    } else {
+        body.height - boat_height
+    };
+    let (host_area, remaining) = super::meters::split_y(body, host_height);
+    let (boat_area, _) = super::meters::split_y(remaining, boat_height);
+    let mut rects = vec![Rect::ZERO; shown.len()];
+    for (slot, rect) in hosts
+        .into_iter()
+        .zip(host_grid(host_area, shown.len() - boats.len()))
+    {
+        rects[slot] = rect;
+    }
+    let boat_grid = tile_grid(boat_area, boats.len(), columns, false);
+    for (slot, rect) in boats.into_iter().zip(boat_grid) {
+        rects[slot] = rect;
     }
     (rects, keybar)
 }

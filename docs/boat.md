@@ -89,7 +89,8 @@ the text color and `:text default` to restore Matcha Dark Sea's text color.
 In Stats, `1` toggles CPU, `2` toggles memory and swap, `3` toggles network,
 `4` toggles processes. These display controls apply to the current session.
 
-Press `d` to show or hide disk metrics in List, Graphs, and Stats. Linux I/O
+Disk metrics start hidden. Press `d` to show or hide them in List, Graphs,
+and Stats. Linux I/O
 pressure is the 10-second average share of time with tasks stalled on I/O.
 List shows the latest reading, and Graphs and Stats plot its history. Hosts
 without I/O pressure, such as macOS, show root filesystem utilization as
@@ -120,6 +121,11 @@ and unavailable readings show a dash. Long names wrap.
 
 Use `G` for graphs, `s` for stats, `z` or Enter to focus a tile, `Esc` to go
 back, `/` to filter by name, host or Boat ID, and `q` to quit.
+In Stats, press `b` to switch Boat tiles between full stats and compact CPU
+and memory graphs. Compact tiles wrap beneath the hardware panels, which
+fill the space above. When the terminal reports pixel dimensions, tiles are
+up to 140 pixels tall and at least 600 pixels wide where space permits.
+Otherwise the layout uses seven rows and a 60-column minimum.
 
 ## Scope
 

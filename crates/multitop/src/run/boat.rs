@@ -302,6 +302,10 @@ pub(super) fn keys(key: KeyEvent, app: &mut App, dims: (u16, u16)) -> bool {
             return true;
         }
         if in_stats_view {
+            if key.code == KeyCode::Char('b') {
+                state.display.compact_boats = !state.display.compact_boats;
+                return true;
+            }
             let panel = match key.code {
                 KeyCode::Char('1') => Some(StatsPanel::Cpu),
                 KeyCode::Char('2') => {
@@ -390,11 +394,11 @@ pub(super) fn handle_mouse(app: &mut App, mouse: MouseEvent, size: Option<(u16, 
         return false;
     }
     let Some((w, h)) = size else { return false };
-    let Some(i) = super::event_loop::panel_at_pos(
+    let Some(i) = super::event_loop::visible_panel_at_pos(
+        app,
         mouse.column,
         mouse.row,
         ratatui::layout::Rect::new(0, 0, w, h),
-        &app.filtered_indices(),
     ) else {
         return false;
     };

@@ -140,6 +140,109 @@ fn new_boats_inherit_graphs_or_stats_without_losing_existing_history() {
 }
 
 #[test]
+fn b_in_stats_draws_boat_history_in_a_short_tile_and_toggles_back() {
+    use ratatui::{
+        backend::{TestBackend, WindowSize},
+        layout::{Rect, Size},
+        Terminal,
+    };
+
+    let mut app = super::super::boot::boot_boat_app(Vec::new(), View::Stats);
+    assert!(reconcile(&mut app, Ok(fleet(&[("bx_a", "idle")]))));
+    assert!(app.apply(crate::app::Msg::Packet {
+        panel: 1,
+        epoch: app.panels_epoch,
+        gen: app.panels[1].gen,
+        dims: (100, 30),
+        payload: multitop_agent::proto::Payload::Monitor(multitop_agent::render::Snapshot {
+            cpu_pct: 75.0,
+            ..multitop_agent::render::Snapshot::default()
+        }),
+    }));
+    let b = KeyEvent::new(KeyCode::Char('b'), KeyModifiers::NONE);
+    let area = Rect::new(0, 0, 220, 60);
+    let (full, _) = crate::ui::regions(area, 2);
+    assert!(keys(b, &mut app, (100, 30)));
+    assert_eq!(View::current(&app), Some(View::Stats));
+    let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
+    for (pixels, rows) in [(0, 7), (1200, 7), (1260, 6)] {
+        app.boat.as_mut().unwrap().compact_tile = WindowSize {
+            columns_rows: Size::new(area.width, area.height),
+            pixels: Size::new(2200, pixels),
+        }
+        .into();
+        let (compact, keybar) = crate::ui::panel_regions(&app, area, &[0, 1]);
+        assert_eq!(compact[0].width, area.width);
+        assert_eq!(compact[0].height, keybar.y - rows);
+        assert_eq!(compact[1].height, rows);
+        let tile = compact[1];
+        assert_eq!(tile.y, compact[0].bottom());
+        assert_eq!(tile.bottom(), keybar.y);
+        let target = |app, y| super::super::event_loop::visible_panel_at_pos(app, tile.x, y, area);
+        assert_eq!(target(&app, tile.bottom() - 1), Some(1));
+        assert_eq!(target(&app, tile.bottom()), None);
+
+        terminal.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let text: String = (tile.y..tile.bottom())
+            .flat_map(|y| (tile.x..tile.right()).map(move |x| (x, y)))
+            .map(|point| buffer[point].symbol())
+            .collect();
+        assert!(text.contains("CPU 75%") && text.contains("MEM"));
+        assert!(!text.contains("I/O") && !text.contains("Disk space"));
+        assert!(text
+            .chars()
+            .any(|ch| ('\u{2801}'..='\u{28ff}').contains(&ch)));
+    }
+
+    app.toggle_graphs((100, 30));
+    assert!(!keys(b, &mut app, (100, 30)));
+    assert_eq!(crate::ui::panel_regions(&app, area, &[0, 1]).0, full);
+    app.switch_stats();
+    assert!(keys(b, &mut app, (100, 30)));
+    assert_eq!(crate::ui::panel_regions(&app, area, &[0, 1]).0, full);
+}
+
+#[test]
+fn compact_boats_wrap_under_the_hardware_grid() {
+    use ratatui::layout::Rect;
+
+    let ssh = Server {
+        host: "homebox".into(),
+        ..Default::default()
+    };
+    let mut app = super::super::boot::boot_boat_app(vec![ssh], View::Stats);
+    assert!(reconcile(
+        &mut app,
+        Ok(fleet(&[
+            ("bx_a", "idle"),
+            ("bx_b", "idle"),
+            ("bx_c", "idle"),
+            ("bx_d", "idle"),
+        ]))
+    ));
+    let b = KeyEvent::new(KeyCode::Char('b'), KeyModifiers::NONE);
+    assert!(keys(b, &mut app, (100, 30)));
+    let shown = app.filtered_indices();
+    let (tiles, keybar) = crate::ui::panel_regions(&app, Rect::new(0, 0, 200, 60), &shown);
+    assert_eq!(tiles[0].bottom(), keybar.y - 14);
+    assert_eq!(tiles[0].bottom(), tiles[1].bottom());
+    assert!(tiles[2..5]
+        .iter()
+        .all(|tile| tile.y == tiles[0].bottom() && tile.width >= 60));
+    assert_eq!(tiles[5].y, tiles[2].bottom());
+    assert_eq!(tiles[5].x, tiles[2].x);
+    assert_eq!(tiles[5].width, tiles[2].width);
+    assert_eq!(tiles[5].bottom(), keybar.y);
+
+    let (narrow, _) = crate::ui::panel_regions(&app, Rect::new(0, 0, 50, 60), &shown);
+    assert!(narrow[2..].iter().all(|tile| tile.width == 50));
+    assert!(narrow[2..]
+        .windows(2)
+        .all(|pair| pair[0].bottom() == pair[1].y));
+}
+
+#[test]
 fn resumed_boat_inherits_graph_view_even_if_offline_tile_is_selected() {
     let mut app = App::new(vec![crate::boat::local_server()]);
     app.boat = Some(crate::boat_fleet::State::default());
@@ -267,6 +370,9 @@ async fn disk_shortcut_toggles_metrics_in_each_view_and_shift_opens_docker() {
     ] {
         assert_eq!(View::current(&app), Some(view));
         let text = render(&mut app);
+        assert!(!text.contains(disk) && !text.contains(existing), "{view:?}");
+        press(&mut app, 'd', KeyModifiers::NONE);
+        let text = render(&mut app);
         assert!(text.contains(disk) && text.contains(existing), "{view:?}");
         assert_eq!(text.matches("Disk space 40%").count(), 1, "{view:?}");
         if view == View::Stats {
@@ -275,8 +381,6 @@ async fn disk_shortcut_toggles_metrics_in_each_view_and_shift_opens_docker() {
         press(&mut app, 'd', KeyModifiers::NONE);
         assert_eq!(View::current(&app), Some(view));
         assert!(!render(&mut app).contains(disk), "{view:?}");
-        press(&mut app, 'd', KeyModifiers::NONE);
-        assert!(render(&mut app).contains(disk), "{view:?}");
         press(
             &mut app,
             if view == View::List { 's' } else { 'g' },
