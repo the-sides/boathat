@@ -35,13 +35,6 @@ pub fn draw(
         || "unavailable".into(),
         |usage| format!("{} / {}", fmt_size(usage.used), fmt_size(usage.total)),
     );
-    let mut disk_values = snap
-        .io_pressure
-        .map_or_else(|| "I/O —".into(), |p| format!("I/O {:.0}%", p.some_avg10));
-    if snap.disk.total > 0 && area.width >= LABEL_WIDTH + VALUES_WIDTH + MIN_BAR_WIDTH {
-        let free = fmt_size(snap.disk.total.saturating_sub(snap.disk.used));
-        disk_values = format!("{free} free · {disk_values}");
-    }
     let metrics = [
         (
             !display.hidden(StatsPanel::Cpu),
@@ -71,17 +64,24 @@ pub fn draw(
             format!("↑ {} ↓ {}", fmt_rate(snap.tx_rate), fmt_rate(snap.rx_rate)),
             CPU,
         ),
-        (
-            !display.hidden(StatsPanel::Disks),
-            "DSK",
-            (snap.disk.total > 0).then_some(snap.disk.pct),
-            disk_values,
-            USED,
-        ),
     ];
     let visible = metrics.into_iter().filter(|(show, ..)| *show);
     let row_count = u16::try_from(visible.clone().count()).unwrap_or(0);
-    let (summary, processes) = split_y(area, row_count);
+    let (summary, lower) = split_y(area, row_count);
+    let process_rows = if display.hidden(StatsPanel::Processes) {
+        0
+    } else {
+        3
+    };
+    let disk_height = if display.hidden(StatsPanel::Disks) {
+        0
+    } else {
+        lower.height.saturating_sub(process_rows).clamp(1, 4)
+    };
+    let (disk, processes) = split_y(lower, disk_height);
+    if !disk.is_empty() {
+        super::fleet_stats::draw_disk(f, panel, snap, disk, style);
+    }
     for ((_, name, pct, values, colors), y) in visible.zip(summary.y..summary.bottom()) {
         let row = Rect {
             y,

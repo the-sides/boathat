@@ -105,10 +105,10 @@ fn draw_sidebar(
         0
     } else if !show_memory && !show_network {
         area.height
-    } else if area.height >= 12 {
-        4
+    } else if area.height >= 8 {
+        (area.height / 3).max(4)
     } else {
-        1
+        area.height.saturating_sub(2).min(3)
     };
     let (upper, disks) = split_y(area, area.height - disks_height);
     let memory_height = match (show_memory, show_network) {
@@ -124,30 +124,30 @@ fn draw_sidebar(
         draw_network(f, panel, snap, network, style);
     }
     if show_disks {
-        let io = snap.io_pressure.map_or_else(
-            || "I/O —".into(),
-            |p| format!("I/O {:.0}% (10s)", p.some_avg10),
-        );
-        let disk = if snap.disk.total > 0 {
-            format!("Root {:.0}%", snap.disk.pct)
-        } else {
-            "Root —".into()
-        };
-        let value = format!("{disk} · {io}");
-        let body = summary_box(f, disks, "disks", "", &value, style);
-        if body.height > 1 && snap.disk.total > 0 {
-            let (_, space) = split_y(body, 1);
-            let free = snap.disk.total.saturating_sub(snap.disk.used);
-            f.render_widget(
-                Paragraph::new(format!(
-                    "{} free / {}",
-                    fmt_size(free),
-                    fmt_size(snap.disk.total)
-                ))
-                .style(style.text()),
-                space,
-            );
-        }
+        draw_disk(f, panel, snap, disks, style);
+    }
+}
+
+pub(super) fn draw_disk(
+    f: &mut Frame,
+    panel: &Panel,
+    snap: &Snapshot,
+    area: Rect,
+    style: StatsStyle,
+) {
+    let (title, series) = super::fleet::disk_metric(Some(snap), &panel.history);
+    let plot = if area.height >= 4 {
+        let frame = style.frame(title, "");
+        let inner = frame.inner(area);
+        f.render_widget(frame, area);
+        inner
+    } else {
+        let (heading, plot) = split_y(area, 1);
+        f.render_widget(Paragraph::new(title).style(style.text()), heading);
+        plot
+    };
+    if let Some(series) = series {
+        style.plot(f, plot, &samples(series, plot.width, 1), CPU);
     }
 }
 

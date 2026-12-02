@@ -33,8 +33,8 @@ const HEADERS: [&str; 9] = [
     "Compute $",
     "Name",
 ];
-const FULL_WIDTHS: [u16; 9] = [8, 10, 5, 13, 11, 4, 9, 9, 8];
-const COMPACT_WIDTHS: [u16; 9] = [8, 9, 5, 6, 11, 4, 9, 9, 8];
+const FULL_WIDTHS: [u16; 9] = [8, 10, 5, 13, 15, 4, 9, 9, 8];
+const COMPACT_WIDTHS: [u16; 9] = [8, 9, 5, 6, 15, 4, 9, 9, 8];
 const GAP: u16 = 2;
 const NAME: usize = 8;
 const MEMORY: usize = 3;
@@ -312,15 +312,11 @@ fn disk(sample: Option<&Snapshot>) -> String {
     let Some(sample) = sample else {
         return MISSING.into();
     };
-    let used = if sample.disk.total > 0 {
-        format!("{:.0}%", sample.disk.pct)
-    } else {
-        MISSING.into()
-    };
-    let pressure = sample
-        .io_pressure
-        .map_or_else(|| MISSING.into(), |p| format!("{:.0}%", p.some_avg10));
-    format!("{used} / {pressure}")
+    match (sample.io_pressure, sample.disk.total) {
+        (Some(pressure), _) => format!("I/O {:.0}%", pressure.some_avg10),
+        (None, 0) => MISSING.into(),
+        (None, _) => format!("Disk space {:.0}%", sample.disk.pct),
+    }
 }
 
 fn memory(sample: Option<&Snapshot>, full: bool) -> String {

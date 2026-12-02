@@ -89,12 +89,11 @@ the text color and `:text default` to restore Matcha Dark Sea's text color.
 In Stats, `1` toggles CPU, `2` toggles memory and swap, `3` toggles network,
 `4` toggles processes. These display controls apply to the current session.
 
-Press `d` to show or hide disks in Lists, Graphs, and Stats. The list's
-Disk / I/O column shows root utilization and the share of time with tasks
-stalled on I/O over the last 10 seconds on Linux. Graphs plot I/O pressure
-when available and root utilization otherwise. The Stats disk panel shows
-both percentages and includes free space when the tile has room. Root
-utilization includes reserved space. Missing readings are shown as a dash.
+Press `d` to show or hide disk metrics in List, Graphs, and Stats. Linux I/O
+pressure is the 10-second average share of time with tasks stalled on I/O.
+List shows the latest reading, and Graphs and Stats plot its history. Hosts
+without I/O pressure, such as macOS, show root filesystem utilization as
+**Disk space**. That percentage includes reserved space.
 
 On first launch, Boathat opens in graph view. Later launches restore the
 last List, Graphs or Stats view. Graph dots

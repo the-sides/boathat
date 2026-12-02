@@ -5,9 +5,10 @@ use crate::{
     app::App,
     boat,
     boat_fleet::{Display, StatsPanel},
+    history::{History, Series},
     panel::Mode,
 };
-use multitop_agent::{fmt::fmt_size, proto::Payload};
+use multitop_agent::{fmt::fmt_size, proto::Payload, render::Snapshot};
 use ratatui::{
     layout::Rect,
     text::Line,
@@ -153,6 +154,27 @@ fn metric_area(
     content
 }
 
+/// Prefer I/O pressure. Capacity is labeled explicitly when it is the fallback.
+pub(super) fn disk_metric<'a>(
+    snapshot: Option<&Snapshot>,
+    history: &'a History,
+) -> (String, Option<&'a Series>) {
+    let Some(snapshot) = snapshot else {
+        return ("I/O unavailable".into(), None);
+    };
+    match (snapshot.io_pressure, snapshot.disk.total) {
+        (Some(pressure), _) => (
+            format!("I/O {:.0}% (10s)", pressure.some_avg10),
+            Some(&history.io_pressure),
+        ),
+        (None, 0) => ("I/O unavailable".into(), None),
+        (None, _) => (
+            format!("Disk space {:.0}%", snapshot.disk.pct),
+            Some(&history.disk),
+        ),
+    }
+}
+
 fn draw_graphs(
     f: &mut Frame,
     panel: &crate::panel::Panel,
@@ -163,34 +185,22 @@ fn draw_graphs(
     [size, swap]: [Option<&str>; 2],
 ) {
     let history = &panel.history;
-    let (disk_pct, pressure) = match panel.last_monitor.as_ref() {
-        Some(Payload::Monitor(reading)) => (
-            (reading.disk.total > 0).then_some(reading.disk.pct),
-            reading.io_pressure.map(|p| f64::from(p.some_avg10)),
-        ),
-        _ => (history.disk.latest(), history.io_pressure.latest()),
+    let snapshot = match panel.last_monitor.as_ref() {
+        Some(Payload::Monitor(reading)) => Some(reading),
+        _ => None,
     };
-    let disk_pct = disk_pct.map_or_else(|| "—".into(), |p| format!("{p:.0}%"));
-    let (disk_title, disk_series) = pressure.map_or_else(
-        || (format!("DISK {disk_pct}"), &history.disk),
-        |pressure| {
-            (
-                format!("DISK {disk_pct} · I/O {pressure:.0}%"),
-                &history.io_pressure,
-            )
-        },
-    );
+    let (disk_title, disk_series) = disk_metric(snapshot, history);
     let metrics = [
         (
             true,
             format!("CPU {:.0}%", history.cpu.latest().unwrap_or_default()),
-            &history.cpu,
+            Some(&history.cpu),
             size,
         ),
         (
             !display.hide_memory,
             format!("MEM {:.0}%", history.mem.latest().unwrap_or_default()),
-            &history.mem,
+            Some(&history.mem),
             swap,
         ),
         (
@@ -237,7 +247,9 @@ fn draw_graphs(
         }
         let plot = block.inner(rect);
         f.render_widget(block, rect);
-        let samples = meters::samples(series, plot.width, zoom);
-        meters::plot(f, plot, &samples, pal);
+        if let Some(series) = series {
+            let samples = meters::samples(series, plot.width, zoom);
+            meters::plot(f, plot, &samples, pal);
+        }
     }
 }

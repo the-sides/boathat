@@ -241,8 +241,8 @@ async fn disk_shortcut_toggles_metrics_in_each_view_and_shift_opens_docker() {
             payload: Payload::Monitor(Snapshot {
                 cpu_pct: 25.0,
                 disk: Usage::new(100 << 30, 40 << 30),
-                io_pressure: Some(IoPressure {
-                    some_avg10: 35.5,
+                io_pressure: (panel > 0).then_some(IoPressure {
+                    some_avg10: 75.5,
                     full_avg10: 12.0,
                 }),
                 ..Snapshot::default()
@@ -261,13 +261,17 @@ async fn disk_shortcut_toggles_metrics_in_each_view_and_shift_opens_docker() {
             .collect::<String>()
     };
     for (view, disk, existing) in [
-        (View::List, "Disk / I/O", "40% / 36%"),
-        (View::Stats, "DSK", "CPU"),
-        (View::Graphs, "DISK 40% · I/O 36%", "CPU 25%"),
+        (View::List, "I/O 76%", "Disk space 40%"),
+        (View::Stats, "I/O 76% (10s)", "Disk space 40%"),
+        (View::Graphs, "I/O 76% (10s)", "Disk space 40%"),
     ] {
         assert_eq!(View::current(&app), Some(view));
         let text = render(&mut app);
         assert!(text.contains(disk) && text.contains(existing), "{view:?}");
+        assert_eq!(text.matches("Disk space 40%").count(), 1, "{view:?}");
+        if view == View::Stats {
+            assert!(text.contains(|c: char| ('⠁'..='⣿').contains(&c)));
+        }
         press(&mut app, 'd', KeyModifiers::NONE);
         assert_eq!(View::current(&app), Some(view));
         assert!(!render(&mut app).contains(disk), "{view:?}");
