@@ -147,6 +147,10 @@ pub const NEED_AGENT_CODE: i32 = 3;
 /// agent".
 #[must_use]
 pub fn exec_bootstrap_arg() -> String {
+    agent_bootstrap_arg("exec")
+}
+
+pub(super) fn agent_bootstrap_arg(mode: &str) -> String {
     let script = format!(
         "M=$(uname -m); \
          case \"$M\" in \
@@ -154,10 +158,11 @@ pub fn exec_bootstrap_arg() -> String {
          aarch64|arm64) A={arm} ;; \
          *) A=\"\" ;; \
          esac; \
-         if [ -n \"$A\" ] && [ -x \"$A\" ]; then exec \"$A\" exec; fi; \
+         if [ -n \"$A\" ] && [ -x \"$A\" ]; then exec \"$A\" {mode}; fi; \
          echo \"{NEED_AGENT} $M\" >&2; exit {NEED_AGENT_CODE}",
         x86 = agent_path(HASH_X86_64),
         arm = agent_path(HASH_AARCH64),
+        mode = sh_quote(mode),
     );
     format!("sh -c {}", sh_quote(&script))
 }

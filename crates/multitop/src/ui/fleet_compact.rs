@@ -29,8 +29,9 @@ pub fn draw(
     snap: &Snapshot,
     area: Rect,
     style: StatsStyle,
-    display: &Display,
+    state: &crate::boat_fleet::State,
 ) -> usize {
+    let display: &Display = &state.display;
     let swap_values = snap.swap.map_or_else(
         || "unavailable".into(),
         |usage| format!("{} / {}", fmt_size(usage.used), fmt_size(usage.total)),
@@ -105,6 +106,6 @@ pub fn draw(
     if display.hidden(StatsPanel::Processes) {
         0
     } else {
-        super::fleet_stats::draw_processes(f, panel, snap, processes, style)
+        super::fleet_stats::draw_processes(f, panel, snap, processes, style, state)
     }
 }

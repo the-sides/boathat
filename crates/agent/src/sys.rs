@@ -246,6 +246,168 @@ pub fn get_net_macos() -> NetTotals {
     NetTotals::default()
 }
 
+/// What one Mach absolute-time unit is in nanoseconds, as `(numer, denom)`.
+/// `(1, 1)` when the kernel will not say, which is also what an Intel Mac says.
+#[cfg(target_os = "macos")]
+fn mach_timebase() -> (u32, u32) {
+    let mut info = mach2::mach_time::mach_timebase_info_data_t { numer: 0, denom: 0 };
+    let rc = unsafe { mach2::mach_time::mach_timebase_info(&raw mut info) };
+    if rc == libc::KERN_SUCCESS && info.numer > 0 && info.denom > 0 {
+        (info.numer, info.denom)
+    } else {
+        (1, 1)
+    }
+}
+
+/// CPU time the kernel counted in Mach absolute-time units, as scheduler
+/// ticks of `hz` a second.
+///
+/// `proc_taskinfo.pti_total_user` and `pti_total_system` are NOT nanoseconds.
+/// On Apple silicon one unit is 125/3 ns, so reading them as nanoseconds made
+/// every process's CPU about 42 times too small: a `tsc` using a whole core
+/// showed 2.8% while the host's own counters, which never went through this,
+/// said the machine was full (2026-12-02).
+#[must_use]
+pub fn mach_time_to_ticks(units: u64, (numer, denom): (u32, u32), hz: u64) -> u64 {
+    const NANOS_PER_SEC: u128 = 1_000_000_000;
+    let nanos = u128::from(units) * u128::from(numer) / u128::from(denom.max(1));
+    u64::try_from(nanos.saturating_mul(u128::from(hz)) / NANOS_PER_SEC).unwrap_or(u64::MAX)
+}
+
+/// The largest argument-and-environment block `exec` accepts, which is the
+/// most `KERN_PROCARGS2` can hand back.
+#[cfg(target_os = "macos")]
+fn arg_max() -> usize {
+    let mut max: libc::c_int = 0;
+    let mut size = std::mem::size_of::<libc::c_int>();
+    let rc = unsafe {
+        libc::sysctlbyname(
+            c"kern.argmax".as_ptr(),
+            (&raw mut max).cast(),
+            &raw mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    usize::try_from(max)
+        .ok()
+        .filter(|&n| rc == 0 && n > 0)
+        .unwrap_or(crate::consts::ARG_MAX_FALLBACK)
+}
+
+/// The NUL-separated arguments and environment `pid` was started with, read
+/// into `buf` (sized once, kept by the caller). Empty for a process this user
+/// may not read, or one that has gone.
+#[cfg(target_os = "macos")]
+pub fn proc_args_macos(pid: u32, buf: &mut Vec<u8>) -> &[u8] {
+    if buf.is_empty() {
+        buf.resize(arg_max(), 0);
+    }
+    let Ok(pid) = libc::c_int::try_from(pid) else {
+        return &[];
+    };
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+    let mut size = buf.len();
+    let rc = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            libc::c_uint::try_from(mib.len()).unwrap_or(0),
+            buf.as_mut_ptr().cast(),
+            &raw mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if rc != 0 {
+        return &[];
+    }
+    // The block opens with `argc`, an int, which is not text.
+    buf.get(std::mem::size_of::<libc::c_int>()..size.min(buf.len()))
+        .unwrap_or(&[])
+}
+
+#[cfg(not(target_os = "macos"))]
+pub const fn proc_args_macos(_pid: u32, _buf: &mut Vec<u8>) -> &[u8] {
+    &[]
+}
+
+/// The process that started `pid`, or `None` when the kernel will not say.
+#[cfg(target_os = "macos")]
+#[must_use]
+pub fn proc_ppid_macos(pid: u32) -> Option<u32> {
+    let ppid = proc_bsdinfo(pid)?.pbi_ppid;
+    (ppid > 0).then_some(ppid)
+}
+
+#[cfg(target_os = "macos")]
+fn proc_bsdinfo(pid: u32) -> Option<libc::proc_bsdinfo> {
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = i32::try_from(std::mem::size_of::<libc::proc_bsdinfo>()).ok()?;
+    let got = unsafe {
+        libc::proc_pidinfo(
+            i32::try_from(pid).ok()?,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            (&raw mut info).cast(),
+            size,
+        )
+    };
+    (got >= size).then_some(info)
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn proc_start_time_macos(pid: u32) -> Option<u64> {
+    let info = proc_bsdinfo(pid)?;
+    Some(info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) const fn proc_start_time_macos(_pid: u32) -> Option<u64> {
+    None
+}
+
+#[cfg(not(target_os = "macos"))]
+#[must_use]
+pub const fn proc_ppid_macos(_pid: u32) -> Option<u32> {
+    None
+}
+
+/// The directory `pid` is working in, or `None` for a process this user may
+/// not read.
+#[cfg(target_os = "macos")]
+#[must_use]
+pub fn proc_cwd_macos(pid: u32) -> Option<String> {
+    let mut info: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
+    let size = i32::try_from(std::mem::size_of::<libc::proc_vnodepathinfo>()).ok()?;
+    let got = unsafe {
+        libc::proc_pidinfo(
+            i32::try_from(pid).ok()?,
+            libc::PROC_PIDVNODEPATHINFO,
+            0,
+            (&raw mut info).cast(),
+            size,
+        )
+    };
+    if got < size {
+        return None;
+    }
+    // libc spells the path as 32 rows of 32 `c_char`; it is one NUL-terminated
+    // run of `MAXPATHLEN` bytes.
+    let path = &info.pvi_cdir.vip_path;
+    let bytes = unsafe {
+        std::slice::from_raw_parts(path.as_ptr().cast::<u8>(), std::mem::size_of_val(path))
+    };
+    let end = bytes.iter().position(|&b| b == 0)?;
+    let text = std::str::from_utf8(&bytes[..end]).ok()?;
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+#[must_use]
+pub const fn proc_cwd_macos(_pid: u32) -> Option<String> {
+    None
+}
+
 /// Every process, into `out`, with `pids` as the kernel's scratch list. Both
 /// are the caller's, kept between ticks, so a warm scan allocates nothing.
 #[cfg(target_os = "macos")]
@@ -274,6 +436,7 @@ pub fn scan_macos(out: &mut Vec<RawProcStat>, pids: &mut Vec<i32>) {
         .ok()
         .filter(|&h| h > 0)
         .unwrap_or(100);
+    let timebase = mach_timebase();
     // The same fallback as `ProcSampler::new`, so both sides of the product agree.
     let page_size = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) })
         .ok()
@@ -316,8 +479,13 @@ pub fn scan_macos(out: &mut Vec<RawProcStat>, pids: &mut Vec<i32>) {
             }
         };
 
-        let total_ns = task_info.pti_total_user + task_info.pti_total_system;
-        let ticks = (total_ns as u64) * hz / 1_000_000_000;
+        let ticks = mach_time_to_ticks(
+            task_info
+                .pti_total_user
+                .saturating_add(task_info.pti_total_system),
+            timebase,
+            hz,
+        );
         // `pti_resident_size` is BYTES. The consumer (`proc.rs`) multiplies
         // `rss_pages` by this same `sysconf` page size, so divide by it here:
         // a 4096 constant made every RSS 4x too large on 16 KiB pages (M.PAGESIZE).

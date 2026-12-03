@@ -47,9 +47,9 @@ pub(super) fn execute_palette_command(
     } else if let Some(color) = input.strip_prefix("text ") {
         if let Some(fleet) = &mut app.boat {
             if color == "default" {
-                fleet.display.stats_text = None;
+                fleet.stats_text = None;
             } else if let Some(rgb) = parse_rgb(color) {
-                fleet.display.stats_text = Some(rgb);
+                fleet.stats_text = Some(rgb);
             }
         }
     } else if input == "theme" || input.starts_with("theme ") {

@@ -283,6 +283,7 @@ where
 {
     let mut boat_feed = matches!(fleet, super::Fleet::Boat(_)).then(super::boat::Feed::start);
     let boat_view_path = config_path.with_file_name("boat-view");
+    let boat_display_path = config_path.with_file_name("boat-display.toml");
     // First, before the config read, the state read and the vault probe: a stop
     // that lands in that window is a stop with no handler to catch it and no
     // `SIGCONT` handler to repair the terminal afterwards. A failure to install
@@ -310,6 +311,9 @@ where
             boot_app(&servers, &config_path, initial_theme.as_deref())
         }
     };
+    if let Some(boat) = &mut app.boat {
+        boat.display = crate::boat_fleet::Display::load(&boat_display_path);
+    }
     update_compact_tile_size(terminal, &mut app);
     let (tx, mut rx) = mpsc::channel::<Msg>(512);
     let mut tasks = Tasks::new(app.panels.len());
@@ -335,6 +339,10 @@ where
             }
             dirty = false;
         }
+        let process_refresh_at = app
+            .boat
+            .as_mut()
+            .and_then(|state| state.process_hover.get_mut().refresh_at());
 
         tokio::select! {
             update = super::boat::next(&mut boat_feed) => {
@@ -360,7 +368,13 @@ where
                     Some(Ok(Event::Key(key))) => {
                         diag.bump_key();
                         let previous_view = super::boat::View::current(&app);
+                        let previous_display = app.boat.as_ref().map(|boat| boat.display);
                         handle_key(key, &mut app, dims.current(), &dims_rx, &tx, &mut tasks);
+                        if let Some(boat) = app.boat.as_ref().filter(|boat| Some(boat.display) != previous_display) {
+                            if let Err(error) = boat.display.save(&boat_display_path) {
+                                crate::diag::report(&format!("Cannot save Boat display: {error}"));
+                            }
+                        }
                         let view = super::boat::View::current(&app);
                         if let Some(feed) = boat_feed.as_ref().filter(|_| view != previous_view) {
                             if let Some(view) = view {
@@ -379,7 +393,8 @@ where
                         dirty = true;
                     }
                     Some(Ok(Event::Mouse(mouse))) => {
-                        if !super::boat::handle_mouse(&mut app, mouse, terminal_size(terminal, &dims)) {
+                        if !super::confirm_keys::group_confirm_mouse(mouse, &mut app, &tx)
+                            && !super::boat::handle_mouse(&mut app, mouse, terminal_size(terminal, &dims)) {
                             let _ = handle_mouse(&mut app, mouse, terminal_size(terminal, &dims));
                         }
                         dirty = true;
@@ -389,6 +404,12 @@ where
                         update_compact_tile_size(terminal, &mut app);
                         resize_at = Some(Instant::now() + RESIZE_DEBOUNCE);
                         dirty = true;
+                    }
+                    Some(Ok(Event::FocusLost)) => {
+                        if let Some(state) = &mut app.boat {
+                            state.process_hover.get_mut().pointer = None;
+                            dirty = true;
+                        }
                     }
                     Some(Ok(_)) => {}
                     // The terminal went away; leaving would strand the SSH
@@ -408,6 +429,9 @@ where
                 // failed size query keeps the last one -- see `size_change`; this
                 // arm used to make it fatal, which killed every running upgrade.
                 refit(terminal, &mut dims, &mut app);
+                dirty = true;
+            }
+            () = tokio::time::sleep_until(process_refresh_at.unwrap_or_else(Instant::now)), if process_refresh_at.is_some() => {
                 dirty = true;
             }
         }

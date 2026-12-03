@@ -43,7 +43,7 @@ pub fn draw(
     state: &crate::boat_fleet::State,
 ) -> usize {
     let display = &state.display;
-    let style = StatsStyle::new(pal, display.stats_text);
+    let style = StatsStyle::new(pal, state.stats_text);
     let sidebar = !display.hide_memory
         || !display.hidden(StatsPanel::Network)
         || !display.hidden(StatsPanel::Disks);
@@ -56,7 +56,7 @@ pub fn draw(
         return 0;
     }
     if area.height < MIN_DASHBOARD_HEIGHT || area.width < FULL_METRIC_WIDTH {
-        return super::fleet_compact::draw(f, panel, snap, area, style, display);
+        return super::fleet_compact::draw(f, panel, snap, area, style, state);
     }
     let lower = if display.hidden(StatsPanel::Cpu) {
         area
@@ -86,7 +86,7 @@ pub fn draw(
     if display.hidden(StatsPanel::Processes) {
         0
     } else {
-        draw_processes(f, panel, snap, processes, style)
+        draw_processes(f, panel, snap, processes, style, state)
     }
 }
 
@@ -341,13 +341,30 @@ fn memory_chart(
     }
 }
 
+/// Text from another program -- a process name, a thread title -- with
+/// nothing in it that could move the cursor.
+fn printable(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).collect()
+}
+
+/// The process table. On a machine with T3 Code, each thread is one row: its
+/// name and the totals of its processes. A click on the row's process count
+/// shows or hides those processes under it, and a click on its title opens
+/// the thread (`row_clicks` is where a click finds what it landed on).
+///
+/// CPU is a share of the WHOLE machine, the same scale as the CPU panel
+/// above it: the agent reports percent of one core, and on a ten-core host a
+/// process shown at 100 was using a tenth of what there is.
 pub(super) fn draw_processes(
     f: &mut Frame,
     panel: &Panel,
     snap: &Snapshot,
     area: Rect,
     style: StatsStyle,
+    state: &crate::boat_fleet::State,
 ) -> usize {
+    use super::fleet_groups::Entry;
+    use crate::boat_fleet::RowClick;
     if area.height < 3 {
         return 0;
     }
@@ -355,34 +372,93 @@ pub(super) fn draw_processes(
     let inner = border.inner(area);
     f.render_widget(border, area);
     let rows = usize::from(inner.height.saturating_sub(1));
-    let offset = panel
-        .scroll_offset
-        .min(snap.procs.len().saturating_sub(rows));
+    let panel_key = crate::boat_fleet::panel_key(&panel.server);
+    let mut hover = state.process_hover.borrow_mut();
+    let sample = hover
+        .rows(area, &panel_key, snap, state.threads.as_ref())
+        .unwrap_or(crate::boat_process_hover::ProcessRows {
+            procs: &snap.procs,
+            groups: &snap.groups,
+            catalog: state.threads.as_deref(),
+            cores: snap.cores.len(),
+        });
+    let entries =
+        super::fleet_groups::entries(sample.procs, sample.groups, sample.catalog, |group| {
+            state
+                .expanded
+                .contains(&(panel_key.to_string(), group.to_string()))
+        });
+    let offset = panel.scroll_offset.min(entries.len().saturating_sub(rows));
     let header = Row::new(["    Pid:", "Program:", "     MemB", "  Cpu%"])
         .style(style.text().add_modifier(Modifier::BOLD));
-    let entries = snap
-        .procs
+    let cores = multitop_agent::conv::count(sample.cores.max(1));
+    let mut clicks = state.row_clicks.lock().ok();
+    let entries = entries
         .iter()
         .skip(offset)
         .take(rows)
+        .zip(inner.y + 1..inner.bottom())
         .enumerate()
-        .map(|(i, proc)| {
+        .map(|(i, (entry, y))| {
             let fade = multitop_agent::conv::count(i) / multitop_agent::conv::count(rows.max(1));
             let text = style.fg(blend(style.text_color(), DIVIDER, fade));
             let value = style.fg(blend(GREEN, DIVIDER, fade));
-            let name: String = proc
-                .name
-                .as_str()
-                .chars()
-                .filter(|c| !c.is_control())
-                .collect();
+            let (lead, name, name_style, mem, cpu) = match entry {
+                Entry::Proc { proc, member } => {
+                    let indent = if *member { "  " } else { "" };
+                    let name = format!("{indent}{}", printable(proc.name.as_str()));
+                    (proc.pid.to_string(), name, value, proc.mem, proc.cpu)
+                }
+                Entry::Group {
+                    named,
+                    cpu,
+                    mem,
+                    procs,
+                    sources,
+                    expanded,
+                } => {
+                    let mut title = style.fg(ACCENT).add_modifier(Modifier::BOLD);
+                    // The count and the gap after it toggle; the rest opens.
+                    let (count_area, title_area) =
+                        split_x(Rect::new(inner.x, y, inner.width, 1), PID_WIDTH + 1);
+                    if let Some(clicks) = clicks.as_mut() {
+                        let kill = crate::boat_fleet::GroupKill {
+                            panel: panel_key.to_string(),
+                            host: panel.server.host.clone(),
+                            identity: named.identity.clone(),
+                            name: printable(&named.title),
+                            count: *procs,
+                            groups: sources
+                                .iter()
+                                .map(|group| (group.kind as u8, group.key.clone()))
+                                .collect(),
+                        };
+                        clicks.push((Rect::new(inner.x, y, inner.width, 1), RowClick::Kill(kill)));
+                        let toggle = RowClick::Toggle {
+                            panel: panel_key.to_string(),
+                            group: named.identity.clone(),
+                            reveal_below: !expanded && rows > 1 && y + 1 == inner.bottom(),
+                        };
+                        clicks.push((count_area, toggle));
+                        if let Some(link) = &named.link {
+                            title = title.add_modifier(Modifier::UNDERLINED);
+                            clicks.push((title_area, RowClick::Open(link.clone())));
+                        }
+                    }
+                    let sign = if *expanded { '-' } else { '+' };
+                    let count = format!("{sign} \u{d7}{procs}");
+                    (count, printable(&named.title), title, *mem, *cpu)
+                }
+            };
             Row::new([
-                Cell::from(format!("{:>8}", proc.pid)).style(text),
-                Cell::from(name).style(value),
-                Cell::from(format!("{:>9}", fmt_size(proc.mem))).style(value),
-                Cell::from(format!("{:>6.1}", proc.cpu)).style(value),
+                Cell::from(format!("{lead:>8}")).style(text),
+                Cell::from(name).style(name_style),
+                Cell::from(format!("{:>9}", fmt_size(mem))).style(value),
+                Cell::from(format!("{:>6.1}", cpu / cores)).style(value),
             ])
-        });
+        })
+        .collect::<Vec<_>>();
+    drop(hover);
     let table = Table::new(
         entries,
         [

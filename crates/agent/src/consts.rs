@@ -164,3 +164,36 @@ pub const DEFAULT_PTY_ROWS: u16 = 24;
 /// [`DEFAULT_PTY_ROWS`] as the `usize` the agent's own argument parser carries.
 /// See [`DEFAULT_PTY_COLS_USIZE`].
 pub const DEFAULT_PTY_ROWS_USIZE: usize = DEFAULT_PTY_ROWS as usize;
+
+/// The environment variable T3 Code sets, to the thread's id, on everything a
+/// thread starts. T3 Code's own port scanner reads the same name.
+pub const THREAD_ENV: &str = "T3CODE_THREAD_ID";
+/// The longest thread id kept.
+///
+/// T3 Code's are a UUID (36 bytes), `mcp:launch:` and 64 hex digits (75), or
+/// for a sub-agent a percent-escaped chain of its ancestry: the longest of
+/// 2,489 on one machine was 281 (2026-12-02).
+pub const THREAD_ID_CAP: usize = 512;
+/// Process groups one snapshot carries: the busiest ones, which is what the
+/// table has room to head.
+pub const MAX_PROC_GROUPS: usize = 24;
+/// Keep at least this many rows per reported group when available, even if
+/// none rank among the host's top rows. Bounds the extra rows sent per tick.
+pub const PROC_GROUP_MEMBER_BUDGET: usize = 16;
+/// Distinct threads and checkouts remembered before the memory is dropped and
+/// learned again, so a host that churns through them cannot grow it forever.
+pub const MAX_GROUP_KEYS: usize = 1024;
+/// Parents asked, going up, for whose work a process is.
+///
+/// That is the thread its environment does not show, or the init that
+/// adopted an ancestor. A build's worker under its runners under a shell
+/// under the thread's agent is six or eight; no tree is this deep.
+pub const THREAD_PARENT_HOPS: usize = 32;
+/// Directories walked upward from a working directory looking for `.git`.
+pub const CHECKOUT_WALK_DEPTH: usize = 24;
+/// The longest group key put on the wire: any thread id whole
+/// ([`THREAD_ID_CAP`]); a checkout path past this is cut.
+pub const GROUP_KEY_WIRE_CAP: usize = THREAD_ID_CAP;
+/// `kern.argmax` when the kernel will not say: macOS's has been 1 MiB since
+/// 10.x, and a quarter of that holds any environment this agent looks for.
+pub const ARG_MAX_FALLBACK: usize = 262_144;

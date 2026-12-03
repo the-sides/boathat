@@ -400,7 +400,9 @@ impl App {
     pub const fn active_confirm(&self) -> Option<Confirm> {
         if self.quit_armed {
             Some(Confirm::Quit)
-        } else if self.kill_confirm.is_some() {
+        } else if self.kill_confirm.is_some()
+            || matches!(&self.boat, Some(boat) if boat.group_kill_confirm.is_some())
+        {
             Some(Confirm::Kill)
         } else if matches!(self.mode, AppMode::ShowUpgradeModal) {
             Some(Confirm::Upgrade)

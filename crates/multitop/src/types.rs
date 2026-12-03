@@ -65,6 +65,11 @@ pub enum Msg {
         gen: u64,
         text: String,
     },
+    GroupKillDone {
+        panel: String,
+        host: String,
+        note: String,
+    },
     /// What an Ops poll learned (or why it could not), drawn at `dims`.
     Ops {
         panel: usize,

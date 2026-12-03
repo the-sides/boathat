@@ -61,6 +61,7 @@ impl View {
 pub(super) enum Update {
     Inventory(Result<Vec<Sandbox>, String>),
     Usage(String, Option<Usage>),
+    Threads(crate::t3::Catalog),
 }
 
 pub(super) struct Feed {
@@ -74,7 +75,11 @@ impl Feed {
         let (tx, rx) = mpsc::channel(1);
         let (usage_targets, targets) = watch::channel(Vec::new());
         let task = tokio::spawn(async move {
-            tokio::join!(poll_inventory(&tx), poll_usage(&tx, targets));
+            tokio::join!(
+                poll_inventory(&tx),
+                poll_usage(&tx, targets),
+                poll_threads(&tx)
+            );
         });
         Self {
             rx,
@@ -91,6 +96,7 @@ impl Feed {
                 true
             }
             Update::Usage(id, usage) => apply_usage(app, id, usage),
+            Update::Threads(catalog) => apply_threads(app, catalog),
         }
     }
 
@@ -125,6 +131,30 @@ async fn poll_inventory(tx: &mpsc::Sender<Update>) {
         }
         tokio::time::sleep(crate::boat::POLL_INTERVAL).await;
     }
+}
+
+/// T3 Code's thread list, on a machine that has one. A machine that does not
+/// sends nothing, ever, and its process tables stay as they were.
+async fn poll_threads(tx: &mpsc::Sender<Update>) {
+    loop {
+        if let Some(catalog) = crate::t3::load().await {
+            if tx.send(Update::Threads(catalog)).await.is_err() {
+                return;
+            }
+        }
+        tokio::time::sleep(crate::t3::REFRESH).await;
+    }
+}
+
+fn apply_threads(app: &mut App, catalog: crate::t3::Catalog) -> bool {
+    let Some(state) = &mut app.boat else {
+        return false;
+    };
+    let changed = state.threads.as_deref() != Some(&catalog);
+    if changed {
+        state.threads = Some(std::sync::Arc::new(catalog));
+    }
+    changed
 }
 
 async fn poll_usage(tx: &mpsc::Sender<Update>, mut targets: watch::Receiver<Vec<String>>) {
@@ -382,6 +412,8 @@ pub(super) fn handle_mouse(app: &mut App, mouse: MouseEvent, size: Option<(u16, 
     let Some(state) = &mut app.boat else {
         return false;
     };
+    state.process_hover.get_mut().pointer =
+        Some(ratatui::layout::Position::new(mouse.column, mouse.row));
     if state.list_open {
         match mouse.kind {
             MouseEventKind::ScrollUp => state.list_scroll = state.list_scroll.saturating_sub(3),
@@ -390,7 +422,50 @@ pub(super) fn handle_mouse(app: &mut App, mouse: MouseEvent, size: Option<(u16, 
         }
         return true;
     }
-    if mouse.kind != MouseEventKind::Down(MouseButton::Left) {
+    let right = mouse.kind == MouseEventKind::Down(MouseButton::Right);
+    if !right && mouse.kind != MouseEventKind::Down(MouseButton::Left) {
+        return false;
+    }
+    if app.active_confirm().is_some()
+        || app.overlay != crate::app::Overlay::None
+        || app.password_manager.is_some()
+    {
+        return true;
+    }
+    let state = app.boat.as_mut().expect("Boat mode checked above");
+    match state.row_click_at(mouse.column, mouse.row, right) {
+        Some(crate::boat_fleet::RowClick::Kill(mut target)) => {
+            if let Some(catalog) = &state.threads {
+                catalog.include_group_sources(&target.identity, &mut target.groups);
+            }
+            state.group_kill_confirm = Some(target);
+            return true;
+        }
+        Some(crate::boat_fleet::RowClick::Open(link)) => {
+            (state.open_link.0)(&link);
+            return true;
+        }
+        Some(crate::boat_fleet::RowClick::Toggle {
+            panel,
+            group,
+            reveal_below,
+        }) => {
+            let reveal = reveal_below
+                .then(|| {
+                    app.panels
+                        .iter()
+                        .position(|p| panel_key(&p.server) == panel)
+                })
+                .flatten();
+            let expanded = state.toggle_group(panel, group);
+            if let Some(index) = reveal.filter(|_| expanded) {
+                app.scroll_panel_down(index, 1);
+            }
+            return true;
+        }
+        None => {}
+    }
+    if right {
         return false;
     }
     let Some((w, h)) = size else { return false };
@@ -420,3 +495,7 @@ pub(super) fn handle_mouse(app: &mut App, mouse: MouseEvent, size: Option<(u16, 
 #[cfg(test)]
 #[path = "boat_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "boat_thread_tests.rs"]
+mod thread_tests;

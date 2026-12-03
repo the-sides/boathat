@@ -77,6 +77,7 @@ fn server(host: &str, cmd: Option<&str>) -> Server {
 fn snapshot(host: &str, cpu: f64) -> multitop_agent::render::Snapshot {
     multitop_agent::render::Snapshot {
         swap: None,
+        groups: multitop_agent::proc_tag::ProcGroups::default(),
         io_pressure: None,
         host: host.to_string(),
         agent_version: "0.24.0".to_string(),

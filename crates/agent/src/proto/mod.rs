@@ -20,13 +20,18 @@ pub const MAGIC: &[u8; 4] = b"MTOP";
 /// and onto this framing. It is the only mode that travels in both directions.
 /// 6 appends optional swap capacity and usage to Monitor snapshots.
 /// 7 appends optional Linux I/O pressure to Monitor snapshots.
-pub const PROTO_VERSION: u8 = 7;
+/// 8 appends the process groups (T3 Code threads and checkouts) a client
+/// asked for; none unless it asked.
+pub const PROTO_VERSION: u8 = 8;
 
 /// First protocol carrying optional swap allocation and usage.
 pub const SWAP_MIN_VERSION: u8 = 6;
 
 /// First protocol carrying I/O pressure.
 pub const IO_PRESSURE_MIN_VERSION: u8 = 7;
+
+/// First protocol carrying process groups.
+pub const GROUPS_MIN_VERSION: u8 = 8;
 
 /// The version that introduced [`ProtoMode::Exec`].
 ///

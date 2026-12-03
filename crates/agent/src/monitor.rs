@@ -46,6 +46,12 @@ impl Monitor {
         }
     }
 
+    /// Whether to work out which thread or checkout each process belongs to.
+    /// Only a client that can use the answer asks.
+    pub fn group_procs(&mut self, on: bool) {
+        self.sampler.tags.set_enabled(on);
+    }
+
     #[must_use]
     pub fn host(&self) -> &str {
         &self.snap.host
@@ -99,6 +105,7 @@ impl Monitor {
         self.sampler
             .top_into(interval, budget, sort_by, &mut snap.procs);
         self.sampler.fill_names(&mut snap.proc_names);
+        self.sampler.tags.fill(&snap.procs, &mut snap.groups);
 
         std::mem::swap(&mut self.prev_cpu, &mut self.cpu);
         self.prev_net = net;

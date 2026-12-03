@@ -21,6 +21,7 @@ use multitop_agent::render::{Snapshot, TempUnit};
 fn mock_snapshot(host: &str) -> Snapshot {
     Snapshot {
         swap: None,
+        groups: multitop_agent::proc_tag::ProcGroups::default(),
         io_pressure: None,
         host: host.to_string(),
         agent_version: "0.45.0".to_string(),

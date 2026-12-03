@@ -42,6 +42,8 @@ pub mod proc_disk;
 pub mod proc_name;
 pub mod proc_read;
 pub mod proc_sys;
+pub mod proc_tag;
+pub mod proc_terminate;
 pub mod proto;
 pub mod render;
 pub mod render_layout;
@@ -270,6 +272,7 @@ pub fn monitor_loop<W: std::io::Write>(
         // Asked every tick: the client says a new size whenever its panel
         // is resized.
         let (cols, lines) = sample_dims(args, is_tty, panel.get());
+        monitor.group_procs(panel.groups());
         let snap = monitor.tick(elapsed, cols, lines, args.sort);
         if emit_monitor(snap, args, is_tty, pal, &mut buf, out).is_err() {
             return;
@@ -320,6 +323,13 @@ pub fn run_agent<I: IntoIterator<Item = String>>(raw: I) {
     use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
 
+    let mut raw = raw.into_iter().peekable();
+    if raw.peek().is_some_and(|arg| arg == proc_terminate::COMMAND) {
+        if let Err(error) = proc_terminate::run(io::stdin().lock(), io::stdout().lock()) {
+            let _ = writeln!(io::stderr(), "Kill group: {error}");
+        }
+        return;
+    }
     let args = parse_args(raw);
     if let Some(tell) = args.tell {
         let mut out = io::stdout().lock();

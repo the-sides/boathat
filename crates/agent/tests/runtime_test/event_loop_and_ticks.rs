@@ -266,3 +266,42 @@ fn only_a_well_formed_size_line_is_a_size() {
     assert_eq!(panel.get(), Some((80, 24)));
     assert_eq!(PanelSize::default().get(), None);
 }
+
+#[test]
+fn processes_are_grouped_only_from_the_tick_the_client_asks() {
+    use multitop_agent::stdin_watch::{groups_line, parse_groups_line, read_commands};
+    assert_eq!(parse_groups_line(b"groups on"), Some(true));
+    assert_eq!(parse_groups_line(b"groups off\r"), Some(false));
+    for junk in [&b"groups"[..], b"groups yes", b"group on", b"size 80 24"] {
+        assert_eq!(parse_groups_line(junk), None, "{junk:?}");
+    }
+
+    // A client with no T3 Code never asks, and no frame it gets holds a
+    // group. One that asks gets them from the next tick, and can stop.
+    let panel = PanelSize::default();
+    let mut monitor = Monitor::new("h".into());
+    let mut out = Vec::new();
+    let mut asks = vec![None, Some(true), Some(false)].into_iter();
+    let mut next = || {
+        if let Some(on) = asks.next()? {
+            read_commands(groups_line(on).as_bytes(), &panel);
+        }
+        Some(1.0)
+    };
+    monitor_loop(
+        &mut monitor,
+        &Args::default(),
+        false,
+        &pal(),
+        &panel,
+        &mut out,
+        &mut next,
+    );
+    let frames = monitor_frames(&out);
+    // This test's own process works in this repository's checkout (or under
+    // the thread that ran it), so a grouped frame always has a group.
+    let grouped: Vec<bool> = frames.iter().map(|f| !f.groups.list.is_empty()).collect();
+    assert_eq!(grouped, [false, false, true, false]);
+    assert_eq!(frames[2].groups.rows.len(), frames[2].procs.len());
+    assert_eq!(panel.get(), None, "asking for groups says nothing of size");
+}

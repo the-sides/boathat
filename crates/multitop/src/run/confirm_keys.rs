@@ -42,7 +42,9 @@ pub(super) fn confirmation_keys(
             return true;
         }
         Some(Confirm::Kill) => {
-            kill_confirm_keys(key, app, dims, tx, tasks);
+            if !group_confirm_keys(key, app, tx) {
+                kill_confirm_keys(key, app, dims, tx, tasks);
+            }
             return true;
         }
         Some(Confirm::Upgrade) => {
@@ -100,6 +102,85 @@ pub(super) fn confirmation_keys(
     }
 
     false
+}
+
+pub(super) fn group_confirm_mouse(
+    mouse: crossterm::event::MouseEvent,
+    app: &mut App,
+    tx: &Sender<Msg>,
+) -> bool {
+    use crossterm::event::{MouseButton, MouseEventKind};
+    let Some(state) = app
+        .boat
+        .as_ref()
+        .filter(|state| state.group_kill_confirm.is_some())
+    else {
+        return false;
+    };
+    if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
+        let point = ratatui::layout::Position::new(mouse.column, mouse.row);
+        if let Some(buttons) = state.group_kill_buttons.get() {
+            let action = if buttons.cancel.contains(point) {
+                Some(KeyCode::Esc)
+            } else if buttons.kill.contains(point) {
+                Some(KeyCode::Char('K'))
+            } else {
+                None
+            };
+            if let Some(key) = action {
+                group_confirm_keys(KeyEvent::new(key, KeyModifiers::NONE), app, tx);
+            }
+        }
+    }
+    true
+}
+
+fn group_confirm_keys(key: KeyEvent, app: &mut App, tx: &Sender<Msg>) -> bool {
+    let Some(state) = app.boat.as_mut().filter(|s| s.group_kill_confirm.is_some()) else {
+        return false;
+    };
+    match key.code {
+        KeyCode::Esc | KeyCode::Char('q' | 'Q' | 'n' | 'N') => state.group_kill_confirm = None,
+        KeyCode::Char('k' | 'K')
+            if !key
+                .modifiers
+                .intersects(KeyModifiers::ALT | KeyModifiers::CONTROL) =>
+        {
+            if let Some(target) = state.group_kill_confirm.take() {
+                let server = app.panels.iter().find(|p| {
+                    p.server.host == target.host
+                        && crate::boat_fleet::panel_key(&p.server) == target.panel
+                        && !crate::boat::offline(&p.server.host)
+                });
+                if let Some(panel) = server {
+                    let server = panel.server.clone();
+                    let tx = tx.clone();
+                    tokio::spawn(async move {
+                        let timeout = std::time::Duration::from_secs(15);
+                        let note = match tokio::time::timeout(
+                            timeout,
+                            crate::ssh::terminate_groups(&server, &target.groups),
+                        )
+                        .await
+                        {
+                            Ok(Ok(note)) => note,
+                            Ok(Err(error)) => format!("Kill group failed: {error}"),
+                            Err(_) => "Kill group: result unknown after timeout".into(),
+                        };
+                        let _ = tx
+                            .send(Msg::GroupKillDone {
+                                panel: target.panel,
+                                host: target.host,
+                                note,
+                            })
+                            .await;
+                    });
+                }
+            }
+        }
+        _ => {}
+    }
+    true
 }
 
 /// The keys while a kill is awaiting confirmation: only the advertised key

@@ -372,6 +372,14 @@ pub fn keybar_content(
             Span::styled(" run", label),
         ]);
     }
+    if matches!(app.active_confirm(), Some(crate::app::Confirm::Kill))
+        && app
+            .boat
+            .as_ref()
+            .is_some_and(|state| state.group_kill_confirm.is_some())
+    {
+        return Line::default();
+    }
     if app.is_focused() {
         return Line::from(vec![
             Span::styled("[", label),

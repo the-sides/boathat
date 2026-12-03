@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use std::time::Instant;
 
 use crate::boat::{identity, offline, Sandbox, Usage, POLL_INTERVAL};
@@ -50,12 +51,61 @@ pub struct State {
     pub(crate) usage: BTreeMap<String, Usage>,
     pub auto_clear: bool,
     pub(crate) display: Display,
+    pub(crate) stats_text: Option<multitop_agent::surface::Rgb>,
     pub(crate) compact_tile: CompactTile,
     pub list_open: bool,
     pub list_scroll: usize,
     pub discovery_notice: Option<String>,
     pub discovered: bool,
     dismissed: BTreeSet<String>,
+    /// T3 Code's threads, on a machine that has T3 Code; otherwise never set,
+    /// and the process tables stay ungrouped.
+    pub(crate) threads: Option<std::sync::Arc<crate::t3::Catalog>>,
+    pub(crate) process_hover: std::cell::RefCell<crate::boat_process_hover::ProcessHover>,
+    /// Where the last frame drew each thing in a process table that a click
+    /// acts on, and what the click does.
+    pub(crate) row_clicks: std::sync::Mutex<Vec<(ratatui::layout::Rect, RowClick)>>,
+    /// The groups whose processes are shown, as (panel, group). Every other
+    /// group is one row: its name and totals.
+    pub(crate) expanded: BTreeSet<(String, String)>,
+    pub(crate) group_kill_confirm: Option<GroupKill>,
+    pub(crate) group_kill_buttons: std::cell::Cell<Option<crate::ui::group_kill_modal::Buttons>>,
+    pub(crate) open_link: Opener,
+}
+
+/// What a click on a group's row does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RowClick {
+    /// On a thread's title: open it in T3 Code, by this link.
+    Open(String),
+    /// On a group's process count: show or hide its processes.
+    Toggle {
+        panel: String,
+        group: String,
+        reveal_below: bool,
+    },
+    /// A right click on a group row opens a confirmation.
+    Kill(GroupKill),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct GroupKill {
+    pub(crate) panel: String,
+    pub(crate) host: String,
+    pub(crate) identity: String,
+    pub(crate) name: String,
+    pub(crate) count: u32,
+    pub(crate) groups: multitop_agent::proc_terminate::Groups,
+}
+
+/// What a click on a thread does with its link. A field, so a test can watch
+/// the click without launching anything.
+pub(crate) struct Opener(pub(crate) fn(&str));
+
+impl Default for Opener {
+    fn default() -> Self {
+        Self(crate::t3::open)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -66,11 +116,15 @@ pub(crate) enum StatsPanel {
     Disks,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
 pub(crate) struct Display {
     pub(crate) hide_memory: bool,
     pub(crate) compact_boats: bool,
-    hidden_panels: u8,
-    pub(crate) stats_text: Option<multitop_agent::surface::Rgb>,
+    hide_cpu: bool,
+    hide_network: bool,
+    hide_processes: bool,
+    hide_disks: bool,
 }
 
 impl Default for Display {
@@ -78,19 +132,47 @@ impl Default for Display {
         Self {
             hide_memory: false,
             compact_boats: false,
-            hidden_panels: 1 << StatsPanel::Disks as u8,
-            stats_text: None,
+            hide_cpu: false,
+            hide_network: false,
+            hide_processes: false,
+            hide_disks: true,
         }
     }
 }
 
 impl Display {
     pub(crate) const fn hidden(&self, panel: StatsPanel) -> bool {
-        self.hidden_panels & (1 << panel as u8) != 0
+        match panel {
+            StatsPanel::Cpu => self.hide_cpu,
+            StatsPanel::Network => self.hide_network,
+            StatsPanel::Processes => self.hide_processes,
+            StatsPanel::Disks => self.hide_disks,
+        }
     }
 
     pub(crate) fn toggle(&mut self, panel: StatsPanel) {
-        self.hidden_panels ^= 1 << panel as u8;
+        let hidden = match panel {
+            StatsPanel::Cpu => &mut self.hide_cpu,
+            StatsPanel::Network => &mut self.hide_network,
+            StatsPanel::Processes => &mut self.hide_processes,
+            StatsPanel::Disks => &mut self.hide_disks,
+        };
+        *hidden = !*hidden;
+    }
+
+    pub(crate) fn load(path: &Path) -> Self {
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| toml::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn save(self, path: &Path) -> Result<(), String> {
+        if let Some(parent) = path.parent().filter(|path| !path.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+        }
+        let text = toml::to_string(&self).map_err(|err| err.to_string())?;
+        crate::state::write_atomic(path, &text)
     }
 }
 
@@ -163,6 +245,28 @@ impl State {
             self.clear_dead();
         }
         self.servers()
+    }
+
+    /// What a click at `(x, y)` on the last frame does, if it landed on a
+    /// group's row.
+    pub(crate) fn row_click_at(&self, x: u16, y: u16, right: bool) -> Option<RowClick> {
+        let clicks = self.row_clicks.lock().ok()?;
+        clicks
+            .iter()
+            .find(|(area, action)| {
+                right == matches!(action, RowClick::Kill(_))
+                    && area.contains(ratatui::layout::Position { x, y })
+            })
+            .map(|(_, click)| click.clone())
+    }
+
+    /// Toggle a group and return whether it is now expanded.
+    pub(crate) fn toggle_group(&mut self, panel: String, group: String) -> bool {
+        let key = (panel, group);
+        if self.expanded.remove(&key) {
+            return false;
+        }
+        self.expanded.insert(key)
     }
 
     pub fn dismiss(&mut self, id: &str) {

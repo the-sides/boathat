@@ -1,6 +1,7 @@
 //! SSH stream protocol: packet framing, agent bootstrap, and connection.
 
 mod prod;
+mod tell;
 
 #[cfg(test)]
 #[path = "stream_tests.rs"]

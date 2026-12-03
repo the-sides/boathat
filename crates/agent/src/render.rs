@@ -81,6 +81,9 @@ pub struct Snapshot {
     /// every tick, and one heap allocation per process per tick is what the
     /// static agent's allocator kept (roadmap M1).
     pub proc_names: Vec<crate::proc_name::ProcName>,
+    /// The T3 Code threads and checkouts the processes belong to, with each
+    /// one's totals. Empty unless the client asked for them.
+    pub groups: crate::proc_tag::ProcGroups,
 }
 
 /// Bar width for the aggregate rows, derived from the panel width.

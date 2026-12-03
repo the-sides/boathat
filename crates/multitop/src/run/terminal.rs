@@ -3,7 +3,9 @@
 //! Owns the `SIGTTIN`/`SIGTTOU`/`SIGCONT`/`SIGTERM`/`SIGHUP` handlers, the
 //! raw-mode/alternate-screen enter/leave, the panic hook, and the resume path.
 
-use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
+use crossterm::event::{
+    DisableFocusChange, DisableMouseCapture, EnableFocusChange, EnableMouseCapture,
+};
 use crossterm::execute;
 use std::io::Write as _;
 
@@ -109,7 +111,7 @@ pub(super) async fn next_terminal_signal(_signals: &mut Option<()>) -> SignalAct
 /// window. Add a mode here and [`leave_terminal_modes`] must take it away
 /// again; the test below is what makes that true rather than remembered.
 pub(super) fn enter_terminal_modes(w: &mut impl std::io::Write) -> std::io::Result<()> {
-    execute!(w, EnableMouseCapture)
+    execute!(w, EnableMouseCapture, EnableFocusChange)
 }
 
 /// The exact inverse of [`enter_terminal_modes`]. Never propagates: it runs on
@@ -117,7 +119,7 @@ pub(super) fn enter_terminal_modes(w: &mut impl std::io::Write) -> std::io::Resu
 /// the restore because one mode would not come off is the bug the guard exists
 /// to remove.
 pub(super) fn leave_terminal_modes(w: &mut impl std::io::Write) {
-    let _ = execute!(w, DisableMouseCapture);
+    let _ = execute!(w, DisableFocusChange, DisableMouseCapture);
 }
 
 /// Take the terminal over: raw mode, the alternate screen, and a panic hook

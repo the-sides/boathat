@@ -1,8 +1,8 @@
 use super::exec_child::ExecChild;
 use crate::config::Server;
 use crate::ssh::command::{
-    bootstrap_script, cleanup_old_agents_command, detached, exec_bootstrap_arg, is_local,
-    ssh_command, upload_command,
+    agent_bootstrap_arg, bootstrap_script, cleanup_old_agents_command, detached,
+    exec_bootstrap_arg, is_local, ssh_command, upload_command,
 };
 use crate::ssh_opts::{Arch, Mode, AGENT_AARCH64, AGENT_X86_64};
 use multitop_agent::exec::ExecFrame;
@@ -12,6 +12,51 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use tokio::io::AsyncWriteExt;
 use tokio::process::{Child, Command};
+
+pub(crate) async fn terminate_groups(
+    server: &Server,
+    groups: &multitop_agent::proc_terminate::Groups,
+) -> io::Result<String> {
+    use multitop_agent::proc_terminate::COMMAND;
+    let data = serde_json::to_vec(groups)?;
+    if data.len() > usize::from(u16::MAX) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "process group request is too large",
+        ));
+    }
+    let mut command = if is_local(server) {
+        let mut command = local_agent_command();
+        command.arg(COMMAND);
+        command
+    } else {
+        let mut command = ssh_command(server);
+        command.arg(agent_bootstrap_arg(COMMAND));
+        command
+    };
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(&data).await?;
+    }
+    let output = child.wait_with_output().await?;
+    let note = String::from_utf8_lossy(&output.stdout);
+    if output.status.success() && note.starts_with("Kill group: ") {
+        return Ok(note.trim().to_owned());
+    }
+    let error = String::from_utf8_lossy(&output.stderr);
+    if error.trim().is_empty() {
+        return Err(io::Error::other(format!(
+            "no result from collector ({})",
+            output.status
+        )));
+    }
+    Err(io::Error::other(error.trim().to_owned()))
+}
 
 /// Spawn a local agent process.
 ///

@@ -71,6 +71,14 @@ fn draw_modals(f: &mut Frame, app: &App) {
         crate::modals::draw_command_palette(f, app);
         return;
     }
+    if matches!(app.active_confirm(), Some(crate::app::Confirm::Kill)) {
+        if let Some(state) = &app.boat {
+            if let Some(target) = &state.group_kill_confirm {
+                super::group_kill_modal::draw(f, state, target, &app.current_theme());
+                return;
+            }
+        }
+    }
     let waiting = if app.vault_create_in_flight() {
         Some(Waiting::Creating)
     } else if app.vault_verifying() {
@@ -99,6 +107,26 @@ fn draw_modals(f: &mut Frame, app: &App) {
 /// deliver. That clamp is gone. The effective offset computed for the frame is
 /// written back, so what is stored is always what is shown.
 pub fn draw(f: &mut Frame, app: &mut App) {
+    if let Some(state) = &mut app.boat {
+        state.group_kill_buttons.set(None);
+        state.process_hover.get_mut().begin_frame();
+    }
+    draw_frame(f, app);
+    if let Some(state) = &mut app.boat {
+        state.process_hover.get_mut().finish_frame();
+    }
+}
+
+fn draw_frame(f: &mut Frame, app: &mut App) {
+    // The group rows a click acts on are the ones this frame draws, and a
+    // frame that draws none -- the list, a modal over the grid -- leaves none.
+    if let Some(clicks) = app
+        .boat
+        .as_mut()
+        .and_then(|state| state.row_clicks.get_mut().ok())
+    {
+        clicks.clear();
+    }
     if app.password_manager.is_some() {
         crate::config_ui::draw(f, app);
         draw_modals(f, app);

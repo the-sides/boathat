@@ -147,6 +147,7 @@ pub fn spawn_monitor(
                         // the panel's size, and again whenever it changes.
                         let panel = *dims_rx.borrow();
                         stream.tell_size(panel).await;
+                        stream.tell_groups(crate::t3::wanted()).await;
                         match verdict {
                             Handshake::Proceed => {}
                             Handshake::Skip => continue,

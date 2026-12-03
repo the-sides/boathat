@@ -24,6 +24,15 @@ impl App {
                 lines,
             } => self.on_frame(panel, epoch, lines),
             Msg::Status { panel, gen, text } => self.on_status(panel, gen, text),
+            Msg::GroupKillDone { panel, host, note } => {
+                let Some(target) = self.panels.iter_mut().find(|p| {
+                    p.server.host == host && crate::boat_fleet::panel_key(&p.server) == panel
+                }) else {
+                    return false;
+                };
+                target.note(note);
+                true
+            }
             Msg::FetchData {
                 panel,
                 gen,

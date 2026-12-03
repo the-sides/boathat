@@ -94,6 +94,68 @@ pub fn fmt_proc_stat_path(pid: u32, out: &mut [u8; crate::consts::PROC_PATH_BUF]
     std::str::from_utf8(&out[..len]).unwrap_or("")
 }
 
+pub(crate) fn start_time(pid: u32) -> Option<u64> {
+    let mut path = [0; crate::consts::PROC_PATH_BUF];
+    let mut stat = [0; crate::consts::PROC_PID_STAT_BUF];
+    let n = crate::proc::read_proc_bytes(fmt_proc_stat_path(pid, &mut path), &mut stat);
+    if n == 0 {
+        return crate::sys::proc_start_time_macos(pid);
+    }
+    Some(parse_pid_stat(std::str::from_utf8(&stat[..n]).ok()?)?.starttime)
+}
+
+/// Send SIGKILL only if this PID is still the process from the group scan.
+pub(crate) fn kill_if_same_process(pid: u32, started: u64) -> std::io::Result<bool> {
+    if pid <= 1 {
+        return Ok(false);
+    }
+    let raw_pid = i32::try_from(pid).map_err(std::io::Error::other)?;
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+        // Pin the PID to one process before checking its start time, so
+        // a PID recycled between the check and the signal is never hit.
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, raw_pid, 0) };
+        if let Some(raw_fd) = i32::try_from(fd).ok().filter(|&fd| fd >= 0) {
+            let fd = unsafe { OwnedFd::from_raw_fd(raw_fd) };
+            if start_time(pid) != Some(started) {
+                return Ok(false);
+            }
+            let result = unsafe {
+                libc::syscall(
+                    libc::SYS_pidfd_send_signal,
+                    fd.as_raw_fd(),
+                    libc::SIGKILL,
+                    std::ptr::null::<libc::siginfo_t>(),
+                    0,
+                )
+            };
+            return signal_result(result == 0);
+        }
+        let error = std::io::Error::last_os_error();
+        match error.raw_os_error() {
+            Some(libc::ESRCH) => return Ok(false),
+            Some(libc::ENOSYS) => {} // Older kernels only have kill(2).
+            _ => return Err(error),
+        }
+    }
+    if start_time(pid) != Some(started) {
+        return Ok(false);
+    }
+    signal_result(unsafe { libc::kill(raw_pid, libc::SIGKILL) } == 0)
+}
+
+fn signal_result(sent: bool) -> std::io::Result<bool> {
+    if sent {
+        return Ok(true);
+    }
+    let error = std::io::Error::last_os_error();
+    if error.raw_os_error() == Some(libc::ESRCH) {
+        return Ok(false);
+    }
+    Err(error)
+}
+
 /// Format `/proc/<pid>/comm` into a stack byte buffer with ZERO heap allocation.
 pub fn fmt_proc_comm_path(pid: u32, out: &mut [u8; crate::consts::PROC_PATH_BUF]) -> &str {
     let mut b = [0u8; crate::consts::PID_DIGITS_BUF];
@@ -138,6 +200,8 @@ pub struct ProcSampler {
     pub temp_procs: Vec<(usize, f64, u64)>,
     /// The pid list macOS's scan asks the kernel for, kept between ticks.
     pub pid_buf: Vec<i32>,
+    /// Which thread or checkout each process belongs to; off until asked.
+    pub tags: crate::proc_tag::Tagger,
 }
 
 impl Default for ProcSampler {
@@ -163,6 +227,7 @@ impl ProcSampler {
             active_pids: HashSet::with_capacity(crate::consts::PROC_SCAN_CAPACITY),
             temp_procs: Vec::with_capacity(crate::consts::PROC_SCAN_CAPACITY),
             pid_buf: Vec::new(),
+            tags: crate::proc_tag::Tagger::default(),
         }
     }
 

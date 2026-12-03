@@ -352,6 +352,16 @@ impl ProcSampler {
             self.active_pids.insert(s.pid);
         }
         self.prev.retain(|pid, _| self.active_pids.contains(pid));
+        if self.tags.enabled() {
+            // Before the cut to `n`: a group's totals are over every process
+            // in it, not only the rows there is room to draw.
+            self.tags.begin();
+            for &(i, cpu, mem) in &self.temp_procs {
+                self.tags
+                    .add(scanned[i].pid, scanned[i].starttime, cpu, mem);
+            }
+            self.tags.rank(&self.active_pids, sort_by);
+        }
 
         match sort_by {
             crate::SortBy::Cpu => {
@@ -379,7 +389,24 @@ impl ProcSampler {
             }
         }
 
-        self.temp_procs.truncate(n);
+        if self.tags.enabled() {
+            use crate::consts::{MAX_PROC_GROUPS, PROC_GROUP_MEMBER_BUDGET};
+            let mut members = [0; MAX_PROC_GROUPS];
+            let mut rank = 0;
+            self.temp_procs.retain(|&(i, _, _)| {
+                rank += 1;
+                let top = rank <= n;
+                let Some(count) = members.get_mut(usize::from(self.tags.slot(scanned[i].pid)))
+                else {
+                    return top;
+                };
+                let keep = top || *count < PROC_GROUP_MEMBER_BUDGET;
+                *count += usize::from(keep);
+                keep
+            });
+        } else {
+            self.temp_procs.truncate(n);
+        }
         out.clear();
         out.extend(self.temp_procs.iter().map(|&(i, cpu, mem)| Proc {
             pid: scanned[i].pid,

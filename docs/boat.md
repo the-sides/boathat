@@ -83,14 +83,69 @@ and Home/End select its beginning/end. Titles show the reported **SIZE** (`defau
 capacity. On macOS, it is the currently allocated swap space, which can grow;
 it is not a hard maximum. Unavailable readings are marked explicitly.
 
+### Processes by T3 Code thread
+
+On a machine that runs T3 Code, the process panel groups processes under the
+T3 Code thread that started them. Each thread is one row: its title, the number
+of processes in it (`+ ×14`), and their combined memory and CPU. Threads and
+ungrouped processes are ordered together by the same measure as the flat
+table, so the thread using the most CPU is at the top. A thread's sub-agents
+count toward the thread.
+
+Click the count in the **Pid** column to show the thread's processes under it
+(`- ×14`), and again to hide them. Groups start collapsed, and what is expanded
+lasts for the session. Each group includes up to 16 of its own busiest
+processes plus any of its processes already in the host's top rows. The count
+and totals cover every process in the group.
+
+Hover over a process table to refresh its rows every six seconds. Move the
+pointer outside the table to return to the usual refresh rate. The rest of
+the dashboard continues to update while you hover.
+
+Click a thread's title, which is underlined, to open that thread in T3 Code.
+Right-click a group row to ask to kill all its processes on that host.
+Click **Kill** or **Cancel** in the centered dialog. You can also press `K`
+or `Esc`. The host checks current membership
+when you confirm, including processes outside the visible rows.
+
+How a process is matched to a thread:
+
+- T3 Code sets `T3CODE_THREAD_ID` on everything a thread starts, and children
+  inherit it. This is exact. macOS hides the environment of Apple's own
+  programs (`sh`, `zsh`, `git`), so those take the thread of their parent.
+- A process without it, such as one started over SSH or by launchd, is grouped
+  by the git checkout it works in. If that checkout is a thread's worktree, or a
+  copy of one synced to another machine under the worktree's short name, it is
+  shown as that thread. Otherwise the row is named after the directory and is
+  not a link.
+
+Thread titles come from T3 Code's own state on this Mac
+(`~/.t3/userdata/statev2.sqlite`, or under `T3CODE_HOME`), read every 20
+seconds with the system `sqlite3`, read-only.
+
+This is optional and silent. Without T3 Code on the machine running Boathat,
+or without `sqlite3`, the collectors are never asked to group anything and the
+process panel is the flat list. Nothing is reported as an error.
+
+A process a thread started that has since been adopted by launchd or init, such
+as Docker Desktop, is a daemon and no longer counts toward that thread. It and
+its children are grouped by checkout like any other untagged process.
+
+**Cpu%** in the process panel is a share of the whole machine, on the same
+scale as the CPU panel: on a ten-core host, a process using one full core
+shows 10.0. A thread's row is the sum of its processes on that scale.
+
+Per-process CPU on macOS was about 42 times too low on Apple silicon before
+this change, because the kernel's CPU-time units were read as nanoseconds.
+
 Press `m` to show or hide host memory and swap across stats, graphs, the fleet
 list, and Fetch. `t` cycles themes. In the stats grid, use `:text #RRGGBB` to set
 the text color and `:text default` to restore Matcha Dark Sea's text color.
 In Stats, `1` toggles CPU, `2` toggles memory and swap, `3` toggles network,
-`4` toggles processes. These display controls apply to the current session.
+and `4` toggles processes. Boathat remembers panel visibility between launches.
 
 Disk metrics start hidden. Press `d` to show or hide them in List, Graphs,
-and Stats. Linux I/O
+and Stats. Boathat remembers this choice too. Linux I/O
 pressure is the 10-second average share of time with tasks stalled on I/O.
 List shows the latest reading, and Graphs and Stats plot its history. Hosts
 without I/O pressure, such as macOS, show root filesystem utilization as
@@ -121,8 +176,9 @@ and unavailable readings show a dash. Long names wrap.
 
 Use `G` for graphs, `s` for stats, `z` or Enter to focus a tile, `Esc` to go
 back, `/` to filter by name, host or Boat ID, and `q` to quit.
-In Stats, press `b` to switch Boat tiles between full stats and compact CPU
-and memory graphs. Compact tiles wrap beneath the hardware panels, which
+In Stats, Boat tiles default to full stats. Press `b` to switch between full
+stats and compact CPU and memory graphs. Boathat restores your last choice
+on launch. Compact tiles wrap beneath the hardware panels, which
 fill the space above. When the terminal reports pixel dimensions, tiles are
 up to 140 pixels tall and at least 600 pixels wide where space permits.
 Otherwise the layout uses seven rows and a 60-column minimum.

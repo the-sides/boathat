@@ -127,6 +127,7 @@ async fn mtop_raw_uses_decoder() {
                 temp_unit: multitop_agent::render::TempUnit::C,
                 mem: multitop_agent::proc::Usage::new(100, 50),
                 disk: multitop_agent::proc::Usage::new(100, 20),
+                groups: multitop_agent::proc_tag::ProcGroups::default(),
                 io_pressure: None,
                 rx_rate: 0.0,
                 tx_rate: 0.0,

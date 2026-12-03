@@ -281,12 +281,8 @@ mod tell_size_tests {
     use std::process::Stdio;
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
-    /// The agent fits its rows to the panel only if it hears the panel's size,
-    /// once at the start and again on every resize (roadmap M2) -- and a size
-    /// it already has is not said again every frame.
-    #[tokio::test]
-    async fn the_agent_hears_each_new_panel_size_once() {
-        // `cat` stands in for the agent: what reaches its stdin comes back.
+    /// `cat` stands in for the agent: what reaches its stdin comes back.
+    fn echoing_stream() -> PacketStream {
         let mut child = tokio::process::Command::new("cat")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -296,17 +292,19 @@ mod tell_size_tests {
             .expect("cat");
         let stdout = BufReader::new(child.stdout.take().expect("stdout"));
         let stderr = BufReader::new(child.stderr.take().expect("stderr")).lines();
-        let mut stream = PacketStream {
+        PacketStream {
             child,
             stdout,
             stderr,
             pending_header: None,
             preamble: None,
             told: None,
-        };
-        for size in [(80, 24), (80, 24), (120, 40), (120, 40), (80, 24)] {
-            stream.tell_size(size).await;
+            told_groups: false,
         }
+    }
+
+    /// Everything the stand-in agent was told, once its stdin is closed.
+    async fn heard(mut stream: PacketStream) -> String {
         drop(stream.child.stdin.take());
         let mut heard = String::new();
         stream
@@ -314,7 +312,42 @@ mod tell_size_tests {
             .read_to_string(&mut heard)
             .await
             .expect("read back");
-        assert_eq!(heard, "size 80 24\nsize 120 40\nsize 80 24\n");
         let _ = stream.child.wait().await;
+        heard
+    }
+
+    /// The agent fits its rows to the panel only if it hears the panel's size,
+    /// once at the start and again on every resize (roadmap M2) -- and a size
+    /// it already has is not said again every frame.
+    #[tokio::test]
+    async fn the_agent_hears_each_new_panel_size_once() {
+        let mut stream = echoing_stream();
+        for size in [(80, 24), (80, 24), (120, 40), (120, 40), (80, 24)] {
+            stream.tell_size(size).await;
+        }
+        assert_eq!(heard(stream).await, "size 80 24\nsize 120 40\nsize 80 24\n");
+    }
+
+    /// An agent is asked to group processes only once this machine turns out
+    /// to have T3 Code; one that is never asked is told nothing at all.
+    #[tokio::test]
+    async fn the_agent_is_asked_for_groups_only_when_they_are_wanted() {
+        let mut stream = echoing_stream();
+        for on in [false, false] {
+            stream.tell_groups(on).await;
+        }
+        assert_eq!(heard(stream).await, "");
+
+        let mut stream = echoing_stream();
+        for on in [false, true, true, false] {
+            stream.tell_groups(on).await;
+        }
+        assert_eq!(heard(stream).await, "groups on\ngroups off\n");
+
+        // With its stdin gone there is nobody to ask, and nothing is recorded.
+        let mut stream = echoing_stream();
+        drop(stream.child.stdin.take());
+        stream.tell_groups(true).await;
+        assert!(!stream.told_groups);
     }
 }

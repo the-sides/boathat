@@ -16,6 +16,7 @@ use multitop_agent::docker::Row as DockerRow;
 use multitop_agent::fetch::FetchSnapshot;
 use multitop_agent::proc::{Proc, Usage};
 use multitop_agent::proc_disk::IoPressure;
+use multitop_agent::proc_tag::{GroupKind, ProcGroup, ProcGroups, NO_GROUP};
 use multitop_agent::proto::{
     decode_packet, encode_packet, Payload, ProtoMode, MAGIC, MODE_DOCKER, MODE_FETCH, MODE_MONITOR,
     PROTO_VERSION,
@@ -31,6 +32,26 @@ fn snapshot() -> Snapshot {
         }),
         cpu_mhz: Some(3600.0),
         proc_names: Vec::new(),
+        // A thread and a checkout; the first row is in neither.
+        groups: ProcGroups {
+            list: vec![
+                ProcGroup {
+                    kind: GroupKind::Thread,
+                    key: "mcp:launch:4ca7".into(),
+                    cpu: 117.5,
+                    mem: 9_000_000_000,
+                    procs: 14,
+                },
+                ProcGroup {
+                    kind: GroupKind::Dir,
+                    key: "/home/u/repos/app".into(),
+                    cpu: 3.25,
+                    mem: 1 << 20,
+                    procs: 2,
+                },
+            ],
+            rows: vec![NO_GROUP, 0],
+        },
         host: "web-01 (10.0.0.4)".into(),
         agent_version: "9.9.9".into(),
         cpu_pct: 42.5,

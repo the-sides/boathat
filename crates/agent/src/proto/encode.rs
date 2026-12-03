@@ -8,6 +8,7 @@
 //! `Cursor` lives in `decode.rs`: it only ever reads.
 
 use super::{ProtoMode, HEADER_LEN, MAGIC, MAX_PAYLOAD, PROTO_VERSION};
+use crate::consts::{GROUP_KEY_WIRE_CAP, MAX_PROC_GROUPS};
 use crate::conv::single;
 use crate::docker::Row as DockerRow;
 use crate::fetch::FetchSnapshot;
@@ -16,6 +17,10 @@ use crate::render::{Snapshot, TempUnit};
 
 // Tag and up to two values for each of the swap and I/O pressure readings.
 const MONITOR_TRAILER_MAX: usize = 2 + 2 * size_of::<u64>() + 2 * size_of::<f32>();
+/// One group on the wire, without its key's text: kind, the key's length,
+/// CPU, memory and the process count.
+const GROUP_FIXED_LEN: usize =
+    1 + size_of::<u16>() + size_of::<f32>() + size_of::<u64>() + size_of::<u32>();
 
 #[must_use]
 pub fn encode_packet(payload: &Payload) -> Vec<u8> {
@@ -142,7 +147,7 @@ fn encode_snapshot(snap: &Snapshot, buf: &mut Vec<u8>) {
         encode_str(&p.name, buf);
     }
 
-    encode_proc_names(&snap.proc_names, buf);
+    encode_proc_names(&snap.proc_names, groups_wire_len(snap), buf);
     buf.push(u8::from(snap.swap.is_some()));
     if let Some(swap) = snap.swap {
         buf.extend_from_slice(&swap.total.to_le_bytes());
@@ -153,6 +158,57 @@ fn encode_snapshot(snap: &Snapshot, buf: &mut Vec<u8>) {
         buf.extend_from_slice(&pressure.some_avg10.to_le_bytes());
         buf.extend_from_slice(&pressure.full_avg10.to_le_bytes());
     }
+    encode_groups(snap, buf);
+}
+
+/// How many of a snapshot's groups go on the wire, and how many row entries.
+fn groups_sent(snap: &Snapshot) -> (usize, usize) {
+    let groups = snap.groups.list.len().min(MAX_PROC_GROUPS);
+    let rows = if groups == 0 {
+        0
+    } else {
+        snap.groups
+            .rows
+            .len()
+            .min(snap.procs.len())
+            .min(usize::from(u16::MAX))
+    };
+    (groups, rows)
+}
+
+fn wire_key(key: &str) -> &str {
+    let mut end = key.len().min(GROUP_KEY_WIRE_CAP);
+    while !key.is_char_boundary(end) {
+        end -= 1;
+    }
+    &key[..end]
+}
+
+/// The bytes `encode_groups` will write, so the name list before it can leave
+/// them room.
+fn groups_wire_len(snap: &Snapshot) -> usize {
+    let (groups, rows) = groups_sent(snap);
+    let keys: usize = snap.groups.list[..groups]
+        .iter()
+        .map(|g| GROUP_FIXED_LEN + wire_key(&g.key).len())
+        .sum();
+    1 + keys + size_of::<u16>() + rows
+}
+
+/// The process groups: a count, each group, then one group index per process
+/// row. A snapshot with no groups costs three bytes.
+fn encode_groups(snap: &Snapshot, buf: &mut Vec<u8>) {
+    let (groups, rows) = groups_sent(snap);
+    buf.push(u8::try_from(groups).unwrap_or(0));
+    for g in &snap.groups.list[..groups] {
+        buf.push(g.kind as u8);
+        encode_str(wire_key(&g.key), buf);
+        buf.extend_from_slice(&single(g.cpu).to_le_bytes());
+        buf.extend_from_slice(&g.mem.to_le_bytes());
+        buf.extend_from_slice(&g.procs.to_le_bytes());
+    }
+    buf.extend_from_slice(&u16::try_from(rows).unwrap_or(0).to_le_bytes());
+    buf.extend_from_slice(&snap.groups.rows[..rows]);
 }
 
 fn encode_docker(host: &str, rows: &[DockerRow], buf: &mut Vec<u8>) {
@@ -193,7 +249,7 @@ fn encode_docker(host: &str, rows: &[DockerRow], buf: &mut Vec<u8>) {
 /// what lets `decode_snapshot` gate this field on the version instead of
 /// refusing the packet, and refusing Monitor packets is the one thing it must
 /// never do -- the mismatch that replaces a stale agent is read out of one.
-fn encode_proc_names(names: &[crate::proc_name::ProcName], buf: &mut Vec<u8>) {
+fn encode_proc_names(names: &[crate::proc_name::ProcName], after: usize, buf: &mut Vec<u8>) {
     let count_pos = buf.len();
     buf.extend_from_slice(&0u16.to_le_bytes());
     let mut written: u16 = 0;
@@ -203,10 +259,11 @@ fn encode_proc_names(names: &[crate::proc_name::ProcName], buf: &mut Vec<u8>) {
         }
         let before = buf.len();
         encode_str(name, buf);
-        if buf.len() - HEADER_LEN > MAX_PAYLOAD - MONITOR_TRAILER_MAX {
+        if buf.len() - HEADER_LEN + after > MAX_PAYLOAD - MONITOR_TRAILER_MAX {
             // Drop it whole rather than half, the same rule the Docker rows
             // follow. A truncated string here would desynchronise every field
-            // after it. Reserve room for the optional readings too.
+            // after it. Reserve room for the optional readings too, and for
+            // the `after` bytes of process groups that follow them.
             buf.truncate(before);
             break;
         }

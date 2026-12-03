@@ -24,6 +24,40 @@ fn boat_view_round_trips_to_the_next_session() {
 }
 
 #[test]
+fn boat_display_round_trips_to_the_next_session() {
+    use crate::boat_fleet::Display;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("preferences/boat-display.toml");
+    let defaults = Display::load(&path);
+    assert!(!defaults.compact_boats);
+    assert!(!defaults.hide_memory);
+    assert!(!defaults.hidden(StatsPanel::Network));
+    assert!(defaults.hidden(StatsPanel::Disks));
+
+    let mut app = super::super::boot::boot_boat_app(Vec::new(), View::Stats);
+    for key in ['b', '1', '2', '3', '4', 'd'] {
+        assert!(keys(
+            KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE),
+            &mut app,
+            (100, 30)
+        ));
+    }
+    app.boat.as_ref().unwrap().display.save(&path).unwrap();
+
+    let restored = Display::load(&path);
+    assert!(restored.compact_boats);
+    assert!(restored.hide_memory);
+    assert!(restored.hidden(StatsPanel::Cpu));
+    assert!(restored.hidden(StatsPanel::Network));
+    assert!(restored.hidden(StatsPanel::Processes));
+    assert!(!restored.hidden(StatsPanel::Disks));
+
+    defaults.save(&path).unwrap();
+    assert_eq!(Display::load(&path), defaults);
+}
+
+#[test]
 fn discovery_keeps_selection_and_scrollback_when_another_boat_is_deleted() {
     let mut app = super::super::boot::boot_boat_app(Vec::new(), View::Graphs);
     assert!(reconcile(

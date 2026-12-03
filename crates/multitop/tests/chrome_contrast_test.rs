@@ -168,6 +168,7 @@ mod views {
     pub fn stats() -> (Mode, Payload) {
         let snapshot = Snapshot {
             swap: None,
+            groups: multitop_agent::proc_tag::ProcGroups::default(),
             io_pressure: None,
             host: "srv-alpha (10.0.0.1)".into(),
             agent_version: "0.0.0".into(),

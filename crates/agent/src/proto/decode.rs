@@ -6,13 +6,14 @@
 //! unreachable.
 
 use super::{
-    EXEC_MIN_VERSION, HEADER_LEN, IO_PRESSURE_MIN_VERSION, MAGIC, MODE_DOCKER, MODE_EXEC,
-    MODE_FETCH, MODE_HELLO, MODE_MONITOR, SWAP_MIN_VERSION,
+    EXEC_MIN_VERSION, GROUPS_MIN_VERSION, HEADER_LEN, IO_PRESSURE_MIN_VERSION, MAGIC, MODE_DOCKER,
+    MODE_EXEC, MODE_FETCH, MODE_HELLO, MODE_MONITOR, SWAP_MIN_VERSION,
 };
 use crate::docker::Row as DockerRow;
 use crate::fetch::FetchSnapshot;
 use crate::proc::{Proc, Usage};
 use crate::proc_name::ProcName;
+use crate::proc_tag::{GroupKind, ProcGroup, ProcGroups};
 use crate::proto::Payload;
 use crate::render::{Snapshot, TempUnit};
 
@@ -92,20 +93,7 @@ fn decode_snapshot(cur: &mut Cursor, version: u8) -> Option<Snapshot> {
         None
     };
 
-    let num_cores = cur.read_u16()? as usize;
-    let rem_cores = cur.remaining() / 10;
-    let mut cores = Vec::with_capacity(num_cores.min(rem_cores));
-    for _ in 0..num_cores {
-        let idx = cur.read_u16()? as usize;
-        let cpu = f64::from(cur.read_f32()?);
-        let temp_raw = cur.read_f32()?;
-        let temp = if temp_raw < 0.0 {
-            None
-        } else {
-            Some(f64::from(temp_raw))
-        };
-        cores.push((idx, cpu, temp));
-    }
+    let cores = decode_cores(cur)?;
 
     let tu_u8 = cur.read_u8()?;
     let temp_unit = match tu_u8 {
@@ -177,12 +165,19 @@ fn decode_snapshot(cur: &mut Cursor, version: u8) -> Option<Snapshot> {
         None
     };
 
+    let groups = if version >= GROUPS_MIN_VERSION {
+        decode_groups(cur, procs.len())?
+    } else {
+        ProcGroups::default()
+    };
+
     Some(Snapshot {
         host,
         agent_version,
         cpu_pct,
         cpu_mhz,
         proc_names,
+        groups,
         cores,
         temp_unit,
         mem: Usage::new(mem_total, mem_used),
@@ -193,6 +188,53 @@ fn decode_snapshot(cur: &mut Cursor, version: u8) -> Option<Snapshot> {
         tx_rate,
         procs,
     })
+}
+
+/// The per-core readings: index, busy percent, and a temperature that is
+/// absent when the sender wrote the negative sentinel.
+fn decode_cores(cur: &mut Cursor) -> Option<Vec<(usize, f64, Option<f64>)>> {
+    let num_cores = cur.read_u16()? as usize;
+    let rem_cores = cur.remaining() / 10;
+    let mut cores = Vec::with_capacity(num_cores.min(rem_cores));
+    for _ in 0..num_cores {
+        let idx = cur.read_u16()? as usize;
+        let cpu = f64::from(cur.read_f32()?);
+        let temp_raw = cur.read_f32()?;
+        let temp = if temp_raw < 0.0 {
+            None
+        } else {
+            Some(f64::from(temp_raw))
+        };
+        cores.push((idx, cpu, temp));
+    }
+    Some(cores)
+}
+
+/// The process groups, and one group index per process row. A row list that
+/// is not one entry per row describes some other table, and is dropped with
+/// its groups rather than drawn against this one.
+fn decode_groups(cur: &mut Cursor, num_procs: usize) -> Option<ProcGroups> {
+    let count = usize::from(cur.read_u8()?);
+    let mut list = Vec::with_capacity(count);
+    for _ in 0..count {
+        let kind = GroupKind::try_from(cur.read_u8()?).ok()?;
+        let key = cur.read_str()?;
+        let cpu = f64::from(cur.read_f32()?);
+        let mem = cur.read_u64()?;
+        let procs = cur.read_u32()?;
+        list.push(ProcGroup {
+            kind,
+            key,
+            cpu,
+            mem,
+            procs,
+        });
+    }
+    let rows = cur.read_blob()?;
+    if list.is_empty() || rows.len() != num_procs {
+        return Some(ProcGroups::default());
+    }
+    Some(ProcGroups { list, rows })
 }
 
 fn decode_hello(cur: &mut Cursor) -> Option<crate::proto::Hello> {

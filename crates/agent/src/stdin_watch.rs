@@ -9,6 +9,10 @@
 //! the client says the size, once the agent is running and again whenever it
 //! changes, as one line: `size <cols> <lines>`.
 //!
+//! It also says, as the line `groups on`, that it wants processes grouped by
+//! T3 Code thread (`proc_tag`). A client that cannot use the answer never says
+//! so, and the agent then never does the work.
+//!
 //! The line arrives on the stdin the agent already watches for EOF, so an
 //! older agent reads it and throws it away, and a newer agent that is never
 //! told keeps the old layout. It is written only after the agent's Hello,
@@ -16,7 +20,7 @@
 //! its script from the same stdin.
 
 use std::io::Read;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::Arc;
 
 use crate::consts::STDIN_WATCH_BUF;
@@ -24,20 +28,34 @@ use crate::consts::STDIN_WATCH_BUF;
 /// The size the client last said its panel is, shared with the watcher
 /// thread. Packed into one atomic so a reader never sees the columns of one
 /// size with the lines of another.
+///
+/// It also carries the one other thing the client says: whether it wants
+/// process groups.
 #[derive(Clone, Debug, Default)]
-pub struct PanelSize(Arc<AtomicU32>);
+pub struct PanelSize(Arc<(AtomicU32, AtomicU8)>);
 
 impl PanelSize {
     /// `(cols, lines)`, or `None` until the client has said.
     #[must_use]
     pub fn get(&self) -> Option<(usize, usize)> {
-        let v = self.0.load(Ordering::Relaxed);
+        let v = self.0 .0.load(Ordering::Relaxed);
         (v != 0).then(|| (usize::from(hi(v)), usize::from(lo(v))))
     }
 
     pub fn set(&self, cols: u16, lines: u16) {
         self.0
+             .0
             .store(u32::from(cols) << 16 | u32::from(lines), Ordering::Relaxed);
+    }
+
+    /// Whether the client asked for process groups.
+    #[must_use]
+    pub fn groups(&self) -> bool {
+        self.0 .1.load(Ordering::Relaxed) != 0
+    }
+
+    pub fn set_groups(&self, on: bool) {
+        self.0 .1.store(u8::from(on), Ordering::Relaxed);
     }
 }
 
@@ -54,6 +72,26 @@ const fn lo(v: u32) -> u16 {
 #[must_use]
 pub fn size_line(cols: u16, lines: u16) -> String {
     format!("size {cols} {lines}\n")
+}
+
+/// The line that asks the agent to group processes, or to stop.
+#[must_use]
+pub const fn groups_line(on: bool) -> &'static str {
+    if on {
+        "groups on\n"
+    } else {
+        "groups off\n"
+    }
+}
+
+/// What a `groups on` or `groups off` line asks. Anything else asks nothing.
+#[must_use]
+pub const fn parse_groups_line(line: &[u8]) -> Option<bool> {
+    match line.trim_ascii() {
+        b"groups on" => Some(true),
+        b"groups off" => Some(false),
+        _ => None,
+    }
 }
 
 /// The size a `size <cols> <lines>` line states. Anything else -- another
@@ -78,6 +116,8 @@ pub fn read_commands(input: impl Read, size: &PanelSize) {
     crate::proc_read::for_each_line_in(input, &mut [0u8; STDIN_WATCH_BUF], |line| {
         if let Some((cols, lines)) = parse_size_line(line.as_bytes()) {
             size.set(cols, lines);
+        } else if let Some(on) = parse_groups_line(line.as_bytes()) {
+            size.set_groups(on);
         }
     });
 }

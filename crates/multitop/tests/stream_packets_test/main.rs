@@ -104,6 +104,7 @@ fn stream_from_script(script: &str) -> PacketStream {
         pending_header: None,
         preamble: None,
         told: None,
+        told_groups: false,
     }
 }
 

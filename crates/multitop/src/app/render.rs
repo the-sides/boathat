@@ -8,7 +8,7 @@ impl App {
         self.theme_idx = (self.theme_idx + 1) % multitop_agent::color::THEMES.len();
         self.rebuild_palette_view();
         if let Some(fleet) = &mut self.boat {
-            fleet.display.stats_text = self.palette_view.page.text;
+            fleet.stats_text = self.palette_view.page.text;
         }
     }
 
