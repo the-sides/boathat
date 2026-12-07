@@ -335,8 +335,8 @@ pub const fn proc_args_macos(_pid: u32, _buf: &mut Vec<u8>) -> &[u8] {
 #[cfg(target_os = "macos")]
 #[must_use]
 pub fn proc_ppid_macos(pid: u32) -> Option<u32> {
-    let ppid = proc_bsdinfo(pid)?.pbi_ppid;
-    (ppid > 0).then_some(ppid)
+    let parent = proc_bsdinfo(pid)?.pbi_ppid;
+    (parent > 0).then_some(parent)
 }
 
 #[cfg(target_os = "macos")]

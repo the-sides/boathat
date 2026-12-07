@@ -59,7 +59,7 @@ fn text(buffer: &Buffer) -> String {
 }
 
 #[test]
-fn framed_stats_keep_network_on_right_and_scroll_processes() {
+fn framed_stats_keep_processes_on_right_and_scroll_them() {
     let _guard = multitop::password_store::lock_for_test();
     multitop::password_store::enable_mock_store();
     let mut app = fixture();
@@ -68,29 +68,35 @@ fn framed_stats_keep_network_on_right_and_scroll_processes() {
     for label in [
         "This Mac [local]",
         "SWAP 1.0G/8.0G",
-        "CPU",
-        "MEM",
-        "Root",
-        "Swap",
-        "processes",
+        "┐¹cpu┌",
+        "┐²mem┌",
+        "Swap:",
+        "┐³net┌",
+        "┐⁴proc┌",
         "demo-worker",
     ] {
         assert!(output.contains(label), "missing {label}");
     }
-    let net = screen
-        .content
-        .windows(3)
-        .position(|cells| {
-            cells
-                .iter()
-                .map(ratatui::buffer::Cell::symbol)
-                .collect::<String>()
-                == "NET"
-        })
-        .unwrap();
-    assert!(net % 160 > 80);
+    // btop's arrangement: memory and network stack on the left, processes on the right.
+    let column = |label: &str| {
+        screen
+            .content
+            .windows(label.len())
+            .position(|window| {
+                window
+                    .iter()
+                    .map(ratatui::buffer::Cell::symbol)
+                    .collect::<String>()
+                    == label
+            })
+            .unwrap()
+            % 160
+    };
+    assert!(column("net") < 80 && column("proc") > 70);
+    // Scrolling moves only the process list.
     app.panels[0].scroll_offset = 10;
-    assert!(text(&draw(&mut app, 160, 50)).contains("scroll 10"));
+    let scrolled = text(&draw(&mut app, 160, 50));
+    assert!(scrolled.contains("110 demo-worker") && !scrolled.contains("100 demo-worker"));
 }
 
 #[test]
@@ -244,7 +250,8 @@ fn short_stats_tiles_only_scroll_processes_while_metrics_stay_fixed() {
         };
         assert_eq!(top_rows(&before), top_rows(&after));
         assert!(text(&after).contains("CPU"));
-        assert!(text(&after).contains("MEM"));
+        // Short tiles draw memory as a MEM row, taller ones as the framed mem box.
+        assert!(text(&after).contains("MEM") || text(&after).contains("┐²mem┌"));
         assert!(app.panels[0].scroll_offset > 0);
         app.scroll_to_top();
         assert_eq!(app.panels[0].scroll_offset, 0);
@@ -297,9 +304,9 @@ fn a_wide_ten_machine_grid_shows_full_dashboard_sections_without_font_zoom() {
     }
     for width in [300, 400, 600] {
         let output = text(&draw(&mut app, width, 80));
-        assert_eq!(output.matches("disks / swap").count(), 10, "width {width}");
-        assert_eq!(output.matches("Used  ").count(), 10, "width {width}");
-        assert_eq!(output.matches("processes").count(), 10, "width {width}");
+        assert_eq!(output.matches("┐²mem┌").count(), 10, "width {width}");
+        assert_eq!(output.matches("Used:").count(), 10, "width {width}");
+        assert_eq!(output.matches("┐⁴proc┌").count(), 10, "width {width}");
     }
 }
 

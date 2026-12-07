@@ -287,12 +287,14 @@ fn panel_at_pos_selects_correct_panel() {
 }
 
 #[test]
-fn panel_at_pos_returns_none_for_gap() {
+fn panel_at_pos_stretches_the_last_row_and_misses_the_keybar() {
     let _g = isolate_keychain();
 
     let area = Rect::new(0, 0, 80, 24);
-    let shown = [0, 1, 2]; // odd count → gap at bottom-right
-    assert_eq!(panel_at_pos(75, 20, area, &shown), None);
+    let shown = [0, 1, 2]; // odd count: the last row stretches, so no gap at bottom-right
+    assert_eq!(panel_at_pos(75, 20, area, &shown), Some(2));
+    // The key bar's row belongs to no panel.
+    assert_eq!(panel_at_pos(75, 23, area, &shown), None);
 }
 
 #[test]

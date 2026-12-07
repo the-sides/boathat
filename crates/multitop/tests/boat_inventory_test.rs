@@ -486,10 +486,29 @@ fn list_gives_ssh_hosts_their_own_dividers_and_sparklines() {
         .unwrap()
         .samples
         .retain(|host, _| host == "localhost");
+    // Disks start hidden, so a host without a sample has no Disk / I/O field.
     let missing = draw(&mut app, 100, 12);
+    assert_eq!(missing[4].trim_end(), "CPU —   Memory —   Swap —");
+    assert!(missing[1].ends_with("▂▄"));
+
+    // `d` shows disks, and the host's missing disk reading appears as a dash too.
+    let (tx, _) = tokio::sync::mpsc::channel(1);
+    let (_, rx) = tokio::sync::watch::channel((100, 12));
+    let mut tasks = multitop::run::Tasks::new(1);
+    multitop::run::handle_key(
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('d'),
+            crossterm::event::KeyModifiers::NONE,
+        ),
+        &mut app,
+        (100, 12),
+        &std::sync::Arc::new(rx),
+        &tx,
+        &mut tasks,
+    );
+    let shown = draw(&mut app, 100, 12);
     assert_eq!(
-        missing[4].trim_end(),
+        shown[4].trim_end(),
         "CPU —   Memory —   Swap —   Disk / I/O —"
     );
-    assert!(missing[1].ends_with("▂▄"));
 }

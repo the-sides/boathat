@@ -250,8 +250,9 @@ async fn monitor_loop_re_reads_dims_each_frame() {
 }
 
 // ---------------------------------------------------------------------------
-// Structural test: the only caller of restart_all_agents is handle_key,
-// which only fires it for C/M sort keys. Resize events must NEVER reach it.
+// Structural test: restart_all_agents is called only by the C/M sort keys
+// (nav_keys.rs) and when the panel set changes (finish.rs). Resize events must
+// NEVER reach it.
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -259,7 +260,10 @@ fn resize_path_must_not_call_restart_all_agents() {
     // restart_all_agents lives in event_loop.rs; the resize path must not call it.
     let event_loop_source = include_str!("../src/run/event_loop.rs");
     let handle_key_source = include_str!("../src/run/handle_key.rs");
-    let combined = format!("{event_loop_source}\n{handle_key_source}");
+    let nav_keys_source = include_str!("../src/run/nav_keys.rs");
+    let finish_source = include_str!("../src/run/finish.rs");
+    let combined =
+        format!("{event_loop_source}\n{handle_key_source}\n{nav_keys_source}\n{finish_source}");
 
     let restart_call_lines: Vec<usize> = combined
         .lines()
@@ -270,7 +274,7 @@ fn resize_path_must_not_call_restart_all_agents() {
 
     assert!(
         restart_call_lines.len() >= 2,
-        "expected at least 2 calls (C and M key handlers), found {} \
+        "expected the definition and its callers (sort keys, panel changes), found {} \
          — if you renamed or removed it, check the resize path isn't calling it",
         restart_call_lines.len()
     );
