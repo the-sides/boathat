@@ -5,10 +5,7 @@ use crate::{
     boat_fleet::{Display, StatsPanel},
     panel::Panel,
 };
-use multitop_agent::{
-    fmt::{fmt_rate, fmt_size},
-    render::Snapshot,
-};
+use multitop_agent::{fmt::fmt_rate, render::Snapshot};
 use ratatui::{
     layout::{Alignment, Rect},
     text::Line,
@@ -16,6 +13,7 @@ use ratatui::{
     Frame,
 };
 
+use super::fleet_stats::fmt_memory;
 use super::fleet_stats_style::{StatsStyle, CPU, SWAP, USED};
 use super::meters::{split_x, split_y};
 
@@ -34,7 +32,7 @@ pub fn draw(
     let display: &Display = &state.display;
     let swap_values = snap.swap.map_or_else(
         || "unavailable".into(),
-        |usage| format!("{} / {}", fmt_size(usage.used), fmt_size(usage.total)),
+        |usage| format!("{} / {}", fmt_memory(usage.used), fmt_memory(usage.total)),
     );
     let metrics = [
         (
@@ -48,7 +46,11 @@ pub fn draw(
             !display.hide_memory,
             "MEM",
             Some(snap.mem.pct),
-            format!("{} / {}", fmt_size(snap.mem.used), fmt_size(snap.mem.total)),
+            format!(
+                "{} / {}",
+                fmt_memory(snap.mem.used),
+                fmt_memory(snap.mem.total)
+            ),
             USED,
         ),
         (

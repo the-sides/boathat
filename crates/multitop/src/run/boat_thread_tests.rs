@@ -130,6 +130,7 @@ fn a_thread_is_one_row_its_count_expands_it_and_its_title_opens_it() {
     let row = |rows: &[String], offset: u16| rows[usize::from(y + offset)].clone();
     // CPU is a share of the whole machine: 412.5% of one core, of eight.
     assert!(row(&rows, 0).contains("+ \u{d7}14") && row(&rows, 0).contains(" 51.6"));
+    assert!(row(&rows, 0).contains("9.0G"));
     assert!(row(&rows, 1).contains(" launchd") && !rows.join("\n").contains("tsc"));
 
     // A click on the count shows its processes, indented under it.
@@ -140,6 +141,7 @@ fn a_thread_is_one_row_its_count_expands_it_and_its_title_opens_it() {
     let rows = draw(&mut app);
     assert!(row(&rows, 0).contains("- \u{d7}14"));
     assert!(row(&rows, 1).contains("  tsc") && row(&rows, 1).contains("4242"));
+    assert!(row(&rows, 1).contains("<0.01G"));
     assert!(
         row(&rows, 1).contains(" 14.6"),
         "117% of one core, of eight"
@@ -281,7 +283,7 @@ async fn hovering_holds_processes_for_six_seconds_while_metrics_update() {
     tokio::time::advance(Duration::from_secs(5)).await;
     assert!(click(&mut app, count.0, count.1));
     let text = draw(&mut app).join("\n");
-    assert!(text.contains("tsc") && text.contains("2.0GiB"));
+    assert!(text.contains("tsc") && text.contains("2.0G"));
     assert!(!text.contains("next-worker"));
 
     tokio::time::advance(Duration::from_secs(1)).await;

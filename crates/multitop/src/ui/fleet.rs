@@ -16,7 +16,7 @@ use ratatui::{
     Frame,
 };
 
-use super::{meters, windowing::pane_lines};
+use super::{fleet_stats::fmt_memory, meters, windowing::pane_lines};
 
 /// `None` leaves ordinary SSH mode on its original renderer.
 pub fn draw(f: &mut Frame, app: &App, index: usize, area: Rect) -> Option<usize> {
@@ -35,10 +35,21 @@ pub fn draw(f: &mut Frame, app: &App, index: usize, area: Rect) -> Option<usize>
         .as_deref()
         .or(panel.server.name.as_deref())
         .unwrap_or(&panel.server.host);
+    let format_size = if panel.mode == Mode::Monitor {
+        fmt_memory
+    } else {
+        fmt_size
+    };
     let swap = snapshot.filter(|_| !state.display.hide_memory).map(|snap| {
         snap.swap.map_or_else(
             || "SWAP unavailable".into(),
-            |usage| format!("SWAP {}/{}", fmt_size(usage.used), fmt_size(usage.total)),
+            |usage| {
+                format!(
+                    "SWAP {}/{}",
+                    format_size(usage.used),
+                    format_size(usage.total)
+                )
+            },
         )
     });
     let suffix = if snapshot.is_none() && panel.last_monitor.is_some() && !offline {

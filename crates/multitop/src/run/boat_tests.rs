@@ -190,6 +190,7 @@ fn b_in_stats_draws_boat_history_in_a_short_tile_and_toggles_back() {
         dims: (100, 30),
         payload: multitop_agent::proto::Payload::Monitor(multitop_agent::render::Snapshot {
             cpu_pct: 75.0,
+            swap: Some(multitop_agent::proc::Usage::new(8 << 30, 512 << 20)),
             ..multitop_agent::render::Snapshot::default()
         }),
     }));
@@ -223,6 +224,7 @@ fn b_in_stats_draws_boat_history_in_a_short_tile_and_toggles_back() {
             .map(|point| buffer[point].symbol())
             .collect();
         assert!(text.contains("CPU 75%") && text.contains("MEM"));
+        assert!(text.contains("SWAP 0.50G/8.0G"));
         assert!(!text.contains("I/O") && !text.contains("Disk space"));
         assert!(text
             .chars()

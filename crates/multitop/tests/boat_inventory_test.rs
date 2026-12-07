@@ -25,7 +25,8 @@ fn title_shows_swap_used_and_allocated_instead_of_cpu_percentage() {
             host: "local".into(),
             cpu_pct: 70.0,
             cores: vec![(0, 70.0, None)],
-            swap: Some(multitop_agent::proc::Usage::new(8 << 30, 1 << 30)),
+            mem: multitop_agent::proc::Usage::new(16 << 30, 768 << 20),
+            swap: Some(multitop_agent::proc::Usage::new(8 << 30, 512 << 20)),
             ..multitop_agent::render::Snapshot::default()
         }),
     });
@@ -40,7 +41,7 @@ fn title_shows_swap_used_and_allocated_instead_of_cpu_percentage() {
         .iter()
         .map(ratatui::buffer::Cell::symbol)
         .collect();
-    assert!(text.contains("SWAP 1.0GiB/8.0GiB"), "{text}");
+    assert!(text.contains("SWAP 0.50G/8.0G"), "{text}");
     assert!(!text.contains("| CPU"), "{text}");
     let screen = terminal.backend().buffer();
     let row = |y| {
@@ -56,7 +57,8 @@ fn title_shows_swap_used_and_allocated_instead_of_cpu_percentage() {
     assert!(lower.contains("┐⁴proc┌"));
     assert_eq!(screen[(72, 13)].symbol(), "╭");
     assert!(text.contains("CPU ■"));
-    assert!(text.contains("Swap:") && text.contains("1.0GiB / 8.0GiB"));
+    assert!(text.contains("Swap:") && text.contains("0.50G / 8.0G"));
+    assert!(text.contains("0.75G") && text.contains("16.0G"));
     assert!(!text.contains("Free") && !text.contains("disks / swap"));
     for height in [18, 12] {
         let mut terminal =
@@ -73,6 +75,10 @@ fn title_shows_swap_used_and_allocated_instead_of_cpu_percentage() {
             .collect();
         assert!(resized.contains("┐⁴proc┌") && resized.contains('■'));
         assert_eq!(resized.contains("┐²mem┌"), height == 18);
+        if height == 12 {
+            assert!(resized.contains("0.75G / 16.0G"));
+            assert!(resized.contains("0.50G / 8.0G"));
+        }
     }
 }
 
@@ -309,7 +315,7 @@ fn long_boat_names_keep_size_and_swap_visible_in_tile_titles() {
         .map(ratatui::buffer::Cell::symbol)
         .collect();
     assert!(text.contains("SIZE xlarge"));
-    assert!(text.contains("SWAP 1.0GiB/8.0GiB"));
+    assert!(text.contains("SWAP 1.0G/8.0G"));
 }
 
 #[test]

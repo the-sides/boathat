@@ -67,7 +67,7 @@ fn framed_stats_keep_network_on_right_and_scroll_processes() {
     let output = text(&screen);
     for label in [
         "This Mac [local]",
-        "SWAP 1.0GiB/8.0GiB",
+        "SWAP 1.0G/8.0G",
         "CPU",
         "MEM",
         "Root",
@@ -160,7 +160,7 @@ fn connection_error_replaces_live_stats_and_stale_swap_title() {
         let output = text(&draw(&mut app, 160, 50));
         assert!(output.contains("Connection lost; retrying"));
         assert!(output.contains("no live sample"));
-        assert!(!output.contains("SWAP 1.0GiB"));
+        assert!(!output.contains("SWAP 1.0G"));
         assert!(!output.contains("demo-worker"));
     }
 }
@@ -184,7 +184,7 @@ fn long_names_keep_swap_visible_and_process_controls_are_removed() {
         snapshot.procs[0].name = ProcName::new("\u{1b}[31mworker\r");
     }
     let output = text(&draw(&mut app, 80, 40));
-    assert!(output.contains("SWAP 1.0GiB/8.0GiB"));
+    assert!(output.contains("SWAP 1.0G/8.0G"));
     assert!(output.contains("worker"));
     assert!(!output.contains('\u{1b}') && !output.contains('\r'));
 }

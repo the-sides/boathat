@@ -3,7 +3,8 @@
 
 use crate::{boat_fleet::StatsPanel, history::Series, panel::Panel};
 use multitop_agent::{
-    fmt::{fmt_rate, fmt_size},
+    conv::unsigned,
+    fmt::fmt_rate,
     palette_view::PaletteView,
     proc::Usage,
     render::{Snapshot, TempUnit},
@@ -33,6 +34,19 @@ const MHZ_PER_GHZ: f64 = 1000.0;
 const PID_WIDTH: u16 = 8;
 const MEM_WIDTH: u16 = 9;
 const CPU_PERCENT_WIDTH: u16 = 6;
+const BYTES_PER_GIB: f64 = 1_073_741_824.0;
+const MIN_DISPLAYED_GIB: f64 = 0.01;
+
+pub(super) fn fmt_memory(bytes: u64) -> String {
+    let gib = unsigned(bytes) / BYTES_PER_GIB;
+    if gib >= 1.0 || bytes == 0 {
+        format!("{gib:.1}G")
+    } else if gib < MIN_DISPLAYED_GIB {
+        format!("<{MIN_DISPLAYED_GIB}G")
+    } else {
+        format!("{gib:.2}G")
+    }
+}
 
 pub fn draw(
     f: &mut Frame,
@@ -271,7 +285,14 @@ fn draw_memory(f: &mut Frame, panel: &Panel, snap: &Snapshot, area: Rect, style:
     let inner = border.inner(area);
     f.render_widget(border, area);
     let (total, charts) = split_y(inner, 1);
-    reading(f, total, "Total:", &fmt_size(snap.mem.total), style, false);
+    reading(
+        f,
+        total,
+        "Total:",
+        &fmt_memory(snap.mem.total),
+        style,
+        false,
+    );
     let (used, swap_area) = split_y(charts, charts.height.div_ceil(2));
     memory_chart(
         f,
@@ -322,9 +343,9 @@ fn memory_chart(
     let (heading, plot) = split_y(area, 1);
     let value = match usage {
         Some(usage) if label == "Swap:" => {
-            format!("{} / {}", fmt_size(usage.used), fmt_size(usage.total))
+            format!("{} / {}", fmt_memory(usage.used), fmt_memory(usage.total))
         }
-        Some(usage) => fmt_size(usage.used),
+        Some(usage) => fmt_memory(usage.used),
         None => "unavailable".into(),
     };
     reading(f, heading, label, &value, style, true);
@@ -389,7 +410,7 @@ pub(super) fn draw_processes(
                 .contains(&(panel_key.to_string(), group.to_string()))
         });
     let offset = panel.scroll_offset.min(entries.len().saturating_sub(rows));
-    let header = Row::new(["    Pid:", "Program:", "     MemB", "  Cpu%"])
+    let header = Row::new(["    Pid:", "Program:", "  Mem (G)", "  Cpu%"])
         .style(style.text().add_modifier(Modifier::BOLD));
     let cores = multitop_agent::conv::count(sample.cores.max(1));
     let mut clicks = state.row_clicks.lock().ok();
@@ -453,7 +474,7 @@ pub(super) fn draw_processes(
             Row::new([
                 Cell::from(format!("{lead:>8}")).style(text),
                 Cell::from(name).style(name_style),
-                Cell::from(format!("{:>9}", fmt_size(mem))).style(value),
+                Cell::from(format!("{:>9}", fmt_memory(mem))).style(value),
                 Cell::from(format!("{:>6.1}", cpu / cores)).style(value),
             ])
         })
