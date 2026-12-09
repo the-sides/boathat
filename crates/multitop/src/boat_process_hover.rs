@@ -7,7 +7,7 @@ use multitop_agent::{proc::Proc, proc_tag::ProcGroups, render::Snapshot};
 use ratatui::layout::{Position, Rect};
 use tokio::time::Instant;
 
-use crate::t3::Catalog;
+use crate::t3::Catalogs;
 
 const REFRESH: Duration = Duration::from_secs(6);
 
@@ -23,14 +23,14 @@ struct Held {
     refresh_at: Instant,
     procs: Vec<Proc>,
     groups: ProcGroups,
-    catalog: Option<Arc<Catalog>>,
+    catalogs: Arc<Catalogs>,
     cores: usize,
 }
 
 pub struct ProcessRows<'a> {
     pub procs: &'a [Proc],
     pub groups: &'a ProcGroups,
-    pub catalog: Option<&'a Catalog>,
+    pub catalogs: &'a Catalogs,
     pub cores: usize,
 }
 
@@ -55,7 +55,7 @@ impl ProcessHover {
         area: Rect,
         panel: &str,
         snap: &Snapshot,
-        catalog: Option<&Arc<Catalog>>,
+        catalogs: &Arc<Catalogs>,
     ) -> Option<ProcessRows<'a>> {
         if !self.pointer.is_some_and(|point| area.contains(point)) {
             return None;
@@ -72,14 +72,14 @@ impl ProcessHover {
                 refresh_at: now + REFRESH,
                 procs: snap.procs.clone(),
                 groups: snap.groups.clone(),
-                catalog: catalog.cloned(),
+                catalogs: Arc::clone(catalogs),
                 cores: snap.cores.len(),
             });
         }
         self.held.as_ref().map(|held| ProcessRows {
             procs: &held.procs,
             groups: &held.groups,
-            catalog: held.catalog.as_deref(),
+            catalogs: &held.catalogs,
             cores: held.cores,
         })
     }

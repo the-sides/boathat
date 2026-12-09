@@ -1,12 +1,13 @@
 //! The grouped process table, drawn and clicked.
 
-use super::*;
+use super::{feed::apply_threads, *};
 use crossterm::event::{KeyModifiers, MouseButton};
 use multitop_agent::proc::Proc;
 use multitop_agent::proc_tag::{GroupKind, ProcGroup, ProcGroups, NO_GROUP};
 use multitop_agent::proto::Payload;
 use multitop_agent::render::Snapshot;
 use std::sync::Mutex;
+use tokio::sync::mpsc;
 
 const SIZE: (u16, u16) = (120, 40);
 const LINK: &str = "t3code://threads/env-1/thread-1";
@@ -101,7 +102,8 @@ fn with_threads(app: &mut App) {
     let rows = format!("thread-1{field}thread-1{field}{field}Payroll failure alerts\n");
     assert!(apply_threads(
         app,
-        crate::t3::Catalog::parse("env-1", &rows)
+        "localhost",
+        Some(crate::t3::Catalog::parse("env-1", &rows))
     ));
     app.boat.as_mut().unwrap().open_link = crate::boat_fleet::Opener(record);
 }
@@ -172,7 +174,8 @@ fn a_thread_is_one_row_its_count_expands_it_and_its_title_opens_it() {
     let same = format!("thread-1{field}thread-1{field}{field}Payroll failure alerts\n");
     assert!(!apply_threads(
         &mut app,
-        crate::t3::Catalog::parse("env-1", &same)
+        "localhost",
+        Some(crate::t3::Catalog::parse("env-1", &same))
     ));
 }
 
@@ -206,6 +209,45 @@ fn expanding_the_last_visible_group_reveals_its_first_process() {
     ));
     let rows = draw_at(&mut app, size);
     assert_eq!(at(&rows, "- \u{d7}14").1 + 1, at(&rows, "4242").1);
+}
+
+#[test]
+fn a_remote_catalog_alone_makes_the_thread_row_open_its_own_environment() {
+    let server = Server {
+        host: "remote".into(),
+        port: crate::config::DEFAULT_PORT,
+        ..Server::default()
+    };
+    let remote = panel_key(&server).into_owned();
+    let mut app = super::super::boot::boot_boat_app(vec![server], View::Stats);
+    app.focused_panel = Some(1);
+    assert!(app.apply(crate::app::Msg::Packet {
+        panel: 1,
+        epoch: app.panels_epoch,
+        gen: app.panels[1].gen,
+        dims: SIZE,
+        payload: Payload::Monitor(snapshot()),
+    }));
+    let field = '\u{1f}';
+    let rows = format!("thread-1{field}thread-1{field}{field}Remote infrastructure work\n");
+    assert!(apply_threads(
+        &mut app,
+        &remote,
+        Some(crate::t3::Catalog::parse("remote-env", &rows))
+    ));
+
+    let drawn = draw(&mut app);
+    let (x, y) = at(&drawn, "Remote infrastructure work");
+    assert_eq!(
+        app.boat.as_ref().unwrap().row_click_at(x, y, false),
+        Some(crate::boat_fleet::RowClick::Open(
+            "t3code://threads/remote-env/thread-1".into()
+        ))
+    );
+    assert!(apply_threads(&mut app, &remote, None));
+    assert!(!draw(&mut app)
+        .join("\n")
+        .contains("Remote infrastructure work"));
 }
 
 #[test]
@@ -311,5 +353,9 @@ fn without_t3_code_the_same_snapshot_draws_the_plain_table() {
     assert_eq!(links, 0, "nothing on screen acts on a click");
     // Outside Boat mode there is no fleet state to hold a thread list.
     let mut plain = App::new(vec![crate::boat::local_server()]);
-    assert!(!apply_threads(&mut plain, crate::t3::Catalog::default()));
+    assert!(!apply_threads(
+        &mut plain,
+        "localhost",
+        Some(crate::t3::Catalog::default())
+    ));
 }

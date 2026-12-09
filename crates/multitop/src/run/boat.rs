@@ -3,16 +3,16 @@
 use std::path::Path;
 
 use crate::app::App;
-use crate::boat::{Sandbox, Usage, USAGE_INTERVAL};
+use crate::boat::Sandbox;
 use crate::boat_fleet::{panel_key, StatsPanel};
 use crate::config::Server;
 use crate::panel::{Mode, Panel};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
-use tokio::sync::{mpsc, watch};
-use tokio::task::{JoinHandle, JoinSet};
+
+mod feed;
+pub(super) use feed::{next, Feed};
 
 const STALE: &str = "Boat discovery unavailable; fleet state may be stale: ";
-const USAGE_CONCURRENCY: usize = 4;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum View {
@@ -56,174 +56,6 @@ impl View {
         };
         crate::state::write_atomic(path, value)
     }
-}
-
-pub(super) enum Update {
-    Inventory(Result<Vec<Sandbox>, String>),
-    Usage(String, Option<Usage>),
-    Threads(crate::t3::Catalog),
-}
-
-pub(super) struct Feed {
-    rx: mpsc::Receiver<Update>,
-    usage_targets: watch::Sender<Vec<String>>,
-    task: JoinHandle<()>,
-}
-
-impl Feed {
-    pub fn start() -> Self {
-        let (tx, rx) = mpsc::channel(1);
-        let (usage_targets, targets) = watch::channel(Vec::new());
-        let task = tokio::spawn(async move {
-            tokio::join!(
-                poll_inventory(&tx),
-                poll_usage(&tx, targets),
-                poll_threads(&tx)
-            );
-        });
-        Self {
-            rx,
-            usage_targets,
-            task,
-        }
-    }
-
-    pub fn apply(&self, app: &mut App, update: Update) -> bool {
-        match update {
-            Update::Inventory(inventory) => {
-                reconcile(app, inventory);
-                self.sync_usage_targets(app);
-                true
-            }
-            Update::Usage(id, usage) => apply_usage(app, id, usage),
-            Update::Threads(catalog) => apply_threads(app, catalog),
-        }
-    }
-
-    pub fn sync_usage_targets(&self, app: &App) {
-        let targets = app
-            .boat
-            .as_ref()
-            .filter(|state| state.list_open && state.discovery_notice.is_none())
-            .map_or_else(Vec::new, |state| {
-                state
-                    .inventory
-                    .iter()
-                    .filter(|boat| boat.is_running())
-                    .map(|boat| boat.id.clone())
-                    .collect()
-            });
-        self.usage_targets.send_if_modified(|previous| {
-            if *previous == targets {
-                return false;
-            }
-            *previous = targets;
-            true
-        });
-    }
-}
-
-async fn poll_inventory(tx: &mpsc::Sender<Update>) {
-    loop {
-        let result = crate::boat::discover().await;
-        if tx.send(Update::Inventory(result)).await.is_err() {
-            return;
-        }
-        tokio::time::sleep(crate::boat::POLL_INTERVAL).await;
-    }
-}
-
-/// T3 Code's thread list, on a machine that has one. A machine that does not
-/// sends nothing, ever, and its process tables stay as they were.
-async fn poll_threads(tx: &mpsc::Sender<Update>) {
-    loop {
-        if let Some(catalog) = crate::t3::load().await {
-            if tx.send(Update::Threads(catalog)).await.is_err() {
-                return;
-            }
-        }
-        tokio::time::sleep(crate::t3::REFRESH).await;
-    }
-}
-
-fn apply_threads(app: &mut App, catalog: crate::t3::Catalog) -> bool {
-    let Some(state) = &mut app.boat else {
-        return false;
-    };
-    let changed = state.threads.as_deref() != Some(&catalog);
-    if changed {
-        state.threads = Some(std::sync::Arc::new(catalog));
-    }
-    changed
-}
-
-async fn poll_usage(tx: &mpsc::Sender<Update>, mut targets: watch::Receiver<Vec<String>>) {
-    loop {
-        let ids = targets.borrow_and_update().clone();
-        tokio::select! {
-            () = usage_round(tx, &ids), if !ids.is_empty() => {}
-            changed = targets.changed() => {
-                if changed.is_err() {
-                    return;
-                }
-            }
-        }
-    }
-}
-
-async fn usage_round(tx: &mpsc::Sender<Update>, ids: &[String]) {
-    let mut pending = JoinSet::new();
-    for group in ids.chunks(USAGE_CONCURRENCY) {
-        for id in group.iter().cloned() {
-            pending.spawn(async move {
-                let usage = crate::boat::usage(&id).await;
-                Update::Usage(id, usage)
-            });
-        }
-        while let Some(result) = pending.join_next().await {
-            let Ok(update) = result else { continue };
-            if tx.send(update).await.is_err() {
-                return;
-            }
-        }
-    }
-    tokio::time::sleep(USAGE_INTERVAL).await;
-}
-
-impl Drop for Feed {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
-}
-
-pub(super) async fn next(feed: &mut Option<Feed>) -> Update {
-    match feed {
-        Some(feed) => match feed.rx.recv().await {
-            Some(update) => update,
-            None => std::future::pending().await,
-        },
-        None => std::future::pending().await,
-    }
-}
-
-fn apply_usage(app: &mut App, id: String, usage: Option<Usage>) -> bool {
-    let Some(state) = &mut app.boat else {
-        return false;
-    };
-    if state.discovery_notice.is_some()
-        || !state
-            .inventory
-            .iter()
-            .any(|boat| boat.id == id && boat.is_running())
-    {
-        return false;
-    }
-    if let Some(usage) = usage {
-        state.usage.insert(id, usage);
-    } else {
-        state.usage.remove(&id);
-    }
-    state.list_open
 }
 
 /// Returns true only when the monitor task list must be restarted. A failed
@@ -435,9 +267,11 @@ pub(super) fn handle_mouse(app: &mut App, mouse: MouseEvent, size: Option<(u16, 
     let state = app.boat.as_mut().expect("Boat mode checked above");
     match state.row_click_at(mouse.column, mouse.row, right) {
         Some(crate::boat_fleet::RowClick::Kill(mut target)) => {
-            if let Some(catalog) = &state.threads {
-                catalog.include_group_sources(&target.identity, &mut target.groups);
-            }
+            state.threads.include_group_sources(
+                &target.panel,
+                &target.identity,
+                &mut target.groups,
+            );
             state.group_kill_confirm = Some(target);
             return true;
         }

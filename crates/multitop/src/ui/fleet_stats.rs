@@ -396,19 +396,24 @@ pub(super) fn draw_processes(
     let panel_key = crate::boat_fleet::panel_key(&panel.server);
     let mut hover = state.process_hover.borrow_mut();
     let sample = hover
-        .rows(area, &panel_key, snap, state.threads.as_ref())
+        .rows(area, &panel_key, snap, &state.threads)
         .unwrap_or(crate::boat_process_hover::ProcessRows {
             procs: &snap.procs,
             groups: &snap.groups,
-            catalog: state.threads.as_deref(),
+            catalogs: &state.threads,
             cores: snap.cores.len(),
         });
-    let entries =
-        super::fleet_groups::entries(sample.procs, sample.groups, sample.catalog, |group| {
+    let entries = super::fleet_groups::entries(
+        sample.procs,
+        sample.groups,
+        sample.catalogs,
+        &panel_key,
+        |group| {
             state
                 .expanded
                 .contains(&(panel_key.to_string(), group.to_string()))
-        });
+        },
+    );
     let offset = panel.scroll_offset.min(entries.len().saturating_sub(rows));
     let header = Row::new(["    Pid:", "Program:", "  Mem (G)", "  Cpu%"])
         .style(style.text().add_modifier(Modifier::BOLD));

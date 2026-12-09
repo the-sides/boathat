@@ -4,7 +4,7 @@
 //! machine with no T3 Code catalog, lays out exactly the flat table there was
 //! before, row for row.
 
-use crate::t3::{Catalog, Named};
+use crate::t3::{Catalogs, Named};
 use multitop_agent::{
     proc::Proc,
     proc_tag::{ProcGroup, ProcGroups},
@@ -52,7 +52,8 @@ fn by_memory(procs: &[Proc]) -> bool {
 pub(super) fn entries<'a>(
     procs: &'a [Proc],
     proc_groups: &'a ProcGroups,
-    catalog: Option<&Catalog>,
+    catalogs: &Catalogs,
+    panel: &str,
     expanded: impl Fn(&str) -> bool,
 ) -> Vec<Entry<'a>> {
     let flat = || {
@@ -64,15 +65,15 @@ pub(super) fn entries<'a>(
             })
             .collect()
     };
-    let Some(catalog) = catalog.filter(|_| !proc_groups.list.is_empty()) else {
+    if catalogs.is_empty() || proc_groups.list.is_empty() {
         return flat();
-    };
+    }
     // Several of the agent's groups can be one thread: its sub-agents, and
     // its processes found by checkout rather than by name.
     let mut groups: Vec<Group> = Vec::new();
     let mut slot_of = Vec::with_capacity(proc_groups.list.len());
     for group in &proc_groups.list {
-        let named = catalog.name(group);
+        let named = catalogs.name(panel, group);
         let slot = groups
             .iter()
             .position(|g| g.named.identity == named.identity)

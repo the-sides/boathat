@@ -1,24 +1,21 @@
 //! T3 Code threads: the name of the thread a process group belongs to, and a
 //! link that opens it.
 //!
-//! OPTIONAL, AND SILENT WHEN ABSENT. Not everyone who runs this dashboard
-//! runs T3 Code. With no T3 Code state on this machine -- or no `sqlite3` to
-//! read it with, or a database this cannot make sense of -- there is no
-//! catalog, the agents are never asked to group processes, and the process
-//! table is the plain one it always was. Nothing here reports an error,
-//! because none of it is one.
-//!
-//! The agent says which thread id (or which checkout) a group of processes
-//! belongs to (`multitop_agent::proc_tag`). T3 Code keeps its threads in a
-//! SQLite file, read here with the system's `sqlite3`, read-only, so this
-//! crate takes on no database dependency for an optional feature.
+//! Each monitored host can supply a catalog from its own T3 Code state.
+//! The agent reports thread IDs and checkout paths (`proc_tag`). A catalog
+//! supplies their titles and the environment ID used to open their links.
+//! Hosts without a readable catalog need no T3 configuration.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
+use crate::config::Server;
 use multitop_agent::proc_tag::{GroupKind, ProcGroup};
+use tokio::process::Command;
 
 /// How often the thread list is read again: titles change and threads start.
 pub const REFRESH: Duration = Duration::from_secs(20);
@@ -41,8 +38,7 @@ const QUERY: &str = "select thread_id, \
     where deleted_at is null and json_valid(payload_json) \
     order by updated_at";
 
-/// Whether the agents should be asked to group processes: set once a catalog
-/// has been read, and never on a machine without T3 Code.
+/// Whether any monitored host has a readable catalog.
 static WANTED: AtomicBool = AtomicBool::new(false);
 
 #[must_use]
@@ -50,8 +46,12 @@ pub fn wanted() -> bool {
     WANTED.load(Ordering::Relaxed)
 }
 
+pub(crate) fn set_wanted(wanted: bool) {
+    WANTED.store(wanted, Ordering::Relaxed);
+}
+
 /// What a process group is called, and the link that opens it, if it is a
-/// thread this machine's T3 Code knows.
+/// thread a monitored environment knows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Named {
     pub title: String,
@@ -59,6 +59,193 @@ pub struct Named {
     /// Groups with the same identity are one row: a thread's sub-agents, and
     /// its untagged processes found by their checkout, all roll up to it.
     pub identity: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Catalogs(BTreeMap<String, Arc<Catalog>>);
+
+impl Catalogs {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(crate) fn update(catalogs: &mut Arc<Self>, panel: &str, catalog: Option<Catalog>) -> bool {
+        if catalogs.0.get(panel).map(Arc::as_ref) == catalog.as_ref() {
+            return false;
+        }
+        let active = &mut Arc::make_mut(catalogs).0;
+        if let Some(catalog) = catalog {
+            active.insert(panel.to_owned(), Arc::new(catalog));
+        } else {
+            active.remove(panel);
+        }
+        true
+    }
+
+    pub(crate) fn retain(catalogs: &mut Arc<Self>, keep: impl Fn(&str) -> bool) {
+        if catalogs.0.keys().any(|key| !keep(key)) {
+            Arc::make_mut(catalogs).0.retain(|key, _| keep(key));
+        }
+    }
+
+    fn resolve(&self, panel: &str, kind: GroupKind, key: &str) -> Option<Thread<'_>> {
+        let key = match kind {
+            GroupKind::Thread => key,
+            GroupKind::Dir => key.trim_end_matches('/'),
+        };
+        if let Some((host, catalog)) = self.0.get_key_value(panel) {
+            let exact = match kind {
+                GroupKind::Thread => catalog.roots.get(key),
+                GroupKind::Dir => catalog.worktrees.get(key),
+            };
+            if let Some(root) = exact {
+                return Some(Thread {
+                    host,
+                    catalog,
+                    root,
+                });
+            }
+        }
+
+        // A tagged process can run away from its thread's server. For paths,
+        // only the worktree's generated name can identify a copy on another
+        // machine: ordinary absolute paths can be identical on unrelated hosts.
+        let mut found: Option<Thread<'_>> = None;
+        for (host, catalog) in &self.0 {
+            let root = match kind {
+                GroupKind::Thread => catalog.roots.get(key),
+                GroupKind::Dir => {
+                    let mut matches = catalog
+                        .worktrees
+                        .iter()
+                        .filter_map(|(path, root)| synced_worktree(key, path).then_some(root));
+                    let Some(root) = matches.next() else { continue };
+                    if matches.any(|other| other != root) {
+                        return None;
+                    }
+                    Some(root)
+                }
+            };
+            let Some(root) = root else { continue };
+            let thread = Thread {
+                host,
+                catalog,
+                root,
+            };
+            if found.is_some_and(|other| !thread.same_as(other)) {
+                return None;
+            }
+            found = Some(thread);
+        }
+        found
+    }
+
+    pub(crate) fn name(&self, panel: &str, group: &ProcGroup) -> Named {
+        self.resolve(panel, group.kind, &group.key).map_or_else(
+            || match group.kind {
+                GroupKind::Thread => Named {
+                    title: short(&group.key),
+                    link: None,
+                    identity: format!("thread:{}", percent_encode(&group.key)),
+                },
+                GroupKind::Dir => {
+                    let dir = group.key.trim_end_matches('/');
+                    Named {
+                        title: base_name(dir).to_string(),
+                        link: None,
+                        identity: format!("dir:{dir}"),
+                    }
+                }
+            },
+            Thread::named,
+        )
+    }
+
+    // Expand the observed sources to include groups below the wire limit.
+    // Paths belong to the process host, even when the thread lives elsewhere.
+    pub(crate) fn include_group_sources(
+        &self,
+        panel: &str,
+        identity: &str,
+        groups: &mut multitop_agent::proc_terminate::Groups,
+    ) {
+        let Some(thread) = groups.iter().find_map(|(kind, key)| {
+            let thread = self.resolve(panel, GroupKind::try_from(*kind).ok()?, key)?;
+            (thread.identity() == identity).then_some(thread)
+        }) else {
+            return;
+        };
+        groups.extend(
+            thread
+                .catalog
+                .roots
+                .iter()
+                .filter(|(id, root)| {
+                    *root == thread.root
+                        && self
+                            .resolve(panel, GroupKind::Thread, id)
+                            .is_some_and(|owner| thread.same_as(owner))
+                })
+                .map(|(id, _)| (GroupKind::Thread as u8, id.clone())),
+        );
+        if thread.host == panel {
+            groups.extend(
+                thread
+                    .catalog
+                    .worktrees
+                    .iter()
+                    .filter(|(_, root)| *root == thread.root)
+                    .map(|(dir, _)| (GroupKind::Dir as u8, dir.clone())),
+            );
+        }
+        groups.sort_unstable();
+        groups.dedup();
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Thread<'a> {
+    host: &'a str,
+    catalog: &'a Catalog,
+    root: &'a str,
+}
+
+impl Thread<'_> {
+    fn same_as(self, other: Self) -> bool {
+        self.root == other.root
+            && self.catalog.environment == other.catalog.environment
+            && (!self.catalog.environment.is_empty() || self.host == other.host)
+    }
+
+    fn identity(self) -> String {
+        let scope = if self.catalog.environment.is_empty() {
+            format!("host:{}", percent_encode(self.host))
+        } else {
+            percent_encode(&self.catalog.environment)
+        };
+        format!("thread:{scope}/{}", percent_encode(self.root))
+    }
+
+    fn named(self) -> Named {
+        let title = self
+            .catalog
+            .titles
+            .get(self.root)
+            .filter(|title| !title.trim().is_empty())
+            .map_or_else(|| short(self.root), |title| title.trim().to_string());
+        let link = (!self.catalog.environment.is_empty()).then(|| {
+            format!(
+                "t3code://threads/{}/{}",
+                percent_encode(&self.catalog.environment),
+                percent_encode(self.root)
+            )
+        });
+        Named {
+            title,
+            link,
+            identity: self.identity(),
+        }
+    }
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -104,95 +291,16 @@ impl Catalog {
         }
         catalog
     }
+}
 
-    fn thread(&self, root: &str) -> Named {
-        let title = self
-            .titles
-            .get(root)
-            .filter(|title| !title.trim().is_empty())
-            .map_or_else(|| short(root), |title| title.trim().to_string());
-        let link = (!self.environment.is_empty()).then(|| {
-            format!(
-                "t3code://threads/{}/{}",
-                percent_encode(&self.environment),
-                percent_encode(root)
-            )
-        });
-        Named {
-            title,
-            link,
-            identity: format!("thread:{root}"),
-        }
-    }
-
-    /// The thread working in the checkout at `dir`: the one whose worktree it
-    /// is, or -- for a copy of a worktree synced to another machine under its
-    /// short name -- the one whose worktree is that name plus T3 Code's
-    /// suffix.
-    fn worktree_thread(&self, dir: &str) -> Option<&str> {
-        if let Some(root) = self.worktrees.get(dir) {
-            return Some(root);
-        }
-        let name = base_name(dir);
-        self.worktrees.iter().find_map(|(path, root)| {
-            let suffix = base_name(path).strip_prefix(name)?.strip_prefix('-')?;
-            (suffix.len() == WORKTREE_SUFFIX_HEX && suffix.bytes().all(|b| b.is_ascii_hexdigit()))
-                .then_some(root.as_str())
-        })
-    }
-
-    /// What to call `group`. A thread this catalog does not hold keeps a
-    /// short form of its id and no link; a checkout no thread works in is
-    /// called by its directory.
-    #[must_use]
-    pub fn name(&self, group: &ProcGroup) -> Named {
-        let dir = group.key.trim_end_matches('/');
-        match group.kind {
-            GroupKind::Thread => self.roots.get(&group.key).map_or_else(
-                || Named {
-                    title: short(&group.key),
-                    link: None,
-                    identity: format!("thread:{}", group.key),
-                },
-                |root| self.thread(root),
-            ),
-            GroupKind::Dir => self.worktree_thread(dir).map_or_else(
-                || Named {
-                    title: base_name(dir).to_string(),
-                    link: None,
-                    identity: format!("dir:{dir}"),
-                },
-                |root| self.thread(root),
-            ),
-        }
-    }
-
-    // Some sub-agents may rank below the wire limit for groups. Their exact
-    // thread IDs and checkout paths can still be matched by the host.
-    pub(crate) fn include_group_sources(
-        &self,
-        identity: &str,
-        groups: &mut multitop_agent::proc_terminate::Groups,
-    ) {
-        let Some(root) = identity.strip_prefix("thread:") else {
-            return;
-        };
-        groups.push((GroupKind::Thread as u8, root.to_owned()));
-        groups.extend(
-            self.roots
-                .iter()
-                .filter(|(_, id)| *id == root)
-                .map(|(id, _)| (GroupKind::Thread as u8, id.clone())),
-        );
-        groups.extend(
-            self.worktrees
-                .iter()
-                .filter(|(_, id)| *id == root)
-                .map(|(dir, _)| (GroupKind::Dir as u8, dir.clone())),
-        );
-        groups.sort_unstable();
-        groups.dedup();
-    }
+fn synced_worktree(dir: &str, path: &str) -> bool {
+    let name = base_name(dir);
+    let worktree = base_name(path);
+    worktree.rsplit_once('-').is_some_and(|(short, suffix)| {
+        (name == short || name == worktree)
+            && suffix.len() == WORKTREE_SUFFIX_HEX
+            && suffix.bytes().all(|b| b.is_ascii_hexdigit())
+    })
 }
 
 fn base_name(path: &str) -> &str {
@@ -230,40 +338,67 @@ fn state_dir(t3_home: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf>
 }
 
 const DATABASE: &str = "statev2.sqlite";
+const ENVIRONMENT_ID: &str = "environment-id";
 
 /// Read the catalog from the T3 Code state under `dir`. `None` for anything
 /// short of a readable thread list.
 async fn read(dir: &Path) -> Option<Catalog> {
-    let environment = std::fs::read_to_string(dir.join("environment-id")).unwrap_or_default();
-    let mut query = tokio::process::Command::new("sqlite3");
+    let environment = std::fs::read_to_string(dir.join(ENVIRONMENT_ID)).unwrap_or_default();
+    let mut query = Command::new("sqlite3");
     query
-        .arg("-readonly")
-        .args(["-separator", &FIELD.to_string()])
+        .args([
+            "-readonly",
+            "-init",
+            "/dev/null",
+            "-separator",
+            &FIELD.to_string(),
+        ])
         .arg(dir.join(DATABASE))
-        .arg(QUERY)
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .arg(QUERY);
+    Some(Catalog::parse(&environment, &query_output(query).await?))
+}
+
+async fn query_output(mut query: Command) -> Option<String> {
+    query
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
         .kill_on_drop(true);
     let output = tokio::time::timeout(QUERY_TIMEOUT, query.output())
         .await
         .ok()?
         .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    Some(Catalog::parse(
-        &environment,
-        &String::from_utf8_lossy(&output.stdout),
-    ))
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// The current catalog, or `None` on a machine with no T3 Code to read.
-/// Reading one is what turns process grouping on.
-pub async fn load() -> Option<Catalog> {
-    let env = |name| std::env::var_os(name).map(PathBuf::from);
-    let catalog = read(&state_dir(env("T3CODE_HOME"), env("HOME"))?).await?;
-    WANTED.store(true, Ordering::Relaxed);
-    Some(catalog)
+/// Read just the catalog rows and environment ID over the existing SSH transport.
+async fn read_remote(mut command: Command) -> Option<Catalog> {
+    use crate::ssh::sh_quote;
+
+    const HEADER: &str = "t3-environment:";
+    let script = format!(
+        "dir=\"${{T3CODE_HOME:-$HOME/.t3}}/userdata\"\n\
+         [ -f \"$dir/{DATABASE}\" ] || exit 1\n\
+         printf '%s%s\\n' '{HEADER}' \"$(cat \"$dir/{ENVIRONMENT_ID}\" 2>/dev/null)\"\n\
+         exec sqlite3 -readonly -init /dev/null -separator {} \"$dir/{DATABASE}\" {}",
+        sh_quote(&FIELD.to_string()),
+        sh_quote(QUERY),
+    );
+    command.arg(format!("sh -c {}", sh_quote(&script)));
+    let output = query_output(command).await?;
+    let (header, rows) = output.split_once('\n')?;
+    Some(Catalog::parse(header.strip_prefix(HEADER)?, rows))
+}
+
+pub(crate) async fn load(server: &Server) -> Option<Catalog> {
+    if crate::ssh::is_local(server) {
+        let env = |name| std::env::var_os(name).map(PathBuf::from);
+        read(&state_dir(env("T3CODE_HOME"), env("HOME"))?).await
+    } else {
+        read_remote(crate::ssh::ssh_command(server)).await
+    }
 }
 
 /// Hand `link` to the system to open, which brings T3 Code to that thread.

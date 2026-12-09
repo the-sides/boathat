@@ -85,8 +85,8 @@ it is not a hard maximum. Unavailable readings are marked explicitly.
 
 ### Processes by T3 Code thread
 
-On a machine that runs T3 Code, the process panel groups processes under the
-T3 Code thread that started them. Each thread is one row: its title, the number
+When any monitored host runs T3 Code, the process panel groups processes under
+the T3 Code thread that started them. Each thread is one row: its title, the number
 of processes in it (`+ ×14`), and their combined memory and CPU. Threads and
 ungrouped processes are ordered together by the same measure as the flat
 table, so the thread using the most CPU is at the top. A thread's sub-agents
@@ -102,7 +102,8 @@ Hover over a process table to refresh its rows every six seconds. Move the
 pointer outside the table to return to the usual refresh rate. The rest of
 the dashboard continues to update while you hover.
 
-Click a thread's title, which is underlined, to open that thread in T3 Code.
+Click a thread's underlined title to open it in its owning T3 Code environment.
+For remote threads, the T3 Code app needs access to that environment.
 Right-click a group row to ask to kill all its processes on that host.
 Click **Kill** or **Cancel** in the centered dialog. You can also press `K`
 or `Esc`. The host checks current membership
@@ -119,13 +120,13 @@ How a process is matched to a thread:
   shown as that thread. Otherwise the row is named after the directory and is
   not a link.
 
-Thread titles come from T3 Code's own state on this Mac
-(`~/.t3/userdata/statev2.sqlite`, or under `T3CODE_HOME`), read every 20
-seconds with the system `sqlite3`, read-only.
-
-This is optional and silent. Without T3 Code on the machine running Boathat,
-or without `sqlite3`, the collectors are never asked to group anything and the
-process panel is the flat list. Nothing is reported as an error.
+Boathat reads each monitored host's thread titles and environment ID every 20
+seconds with that host's `sqlite3`, in read-only mode. For remote hosts it uses
+the existing SSH connection and account. The database is under that account's
+`~/.t3/userdata/statev2.sqlite`, or under `T3CODE_HOME` when set in the SSH session.
+If no monitored host has a readable catalog, the process panel shows the flat
+list. Tagged processes can use a catalog from another host when it is the only
+match for their thread ID.
 
 A process a thread started that has since been adopted by launchd or init, such
 as Docker Desktop, is a daemon and no longer counts toward that thread. It and

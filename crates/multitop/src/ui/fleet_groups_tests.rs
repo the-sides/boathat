@@ -2,6 +2,7 @@ use super::*;
 use multitop_agent::proc_tag::{GroupKind, ProcGroup, ProcGroups, NO_GROUP};
 use multitop_agent::render::Snapshot;
 
+const HOST: &str = "localhost";
 const FIELD: char = '\u{1f}';
 
 fn proc(pid: u32, cpu: f64, mem: u64) -> Proc {
@@ -23,10 +24,10 @@ fn group(kind: GroupKind, key: &str, cpu: f64, mem: u64, procs: u32) -> ProcGrou
     }
 }
 
-fn catalog() -> Catalog {
+fn catalog() -> std::sync::Arc<Catalogs> {
     let row =
         |id: &str, root: &str, title: &str| format!("{id}{FIELD}{root}{FIELD}{FIELD}{title}\n");
-    Catalog::parse(
+    let catalog = crate::t3::Catalog::parse(
         "env",
         &[
             row("busy", "busy", "Busy thread"),
@@ -34,35 +35,45 @@ fn catalog() -> Catalog {
             row("idle", "idle", "Idle thread"),
         ]
         .concat(),
-    )
+    );
+    let mut catalogs = std::sync::Arc::default();
+    Catalogs::update(&mut catalogs, HOST, Some(catalog));
+    catalogs
 }
 
 /// The table as text, with every group expanded: `Title cpu mem xN` for a
 /// group, `pid` for a process, with a member indented.
-fn shape(snap: &Snapshot, catalog: Option<&Catalog>) -> Vec<String> {
+fn shape(snap: &Snapshot, catalog: Option<&Catalogs>) -> Vec<String> {
     shape_with(snap, catalog, |_| true)
 }
 
 fn shape_with(
     snap: &Snapshot,
-    catalog: Option<&Catalog>,
+    catalog: Option<&Catalogs>,
     expanded: impl Fn(&str) -> bool,
 ) -> Vec<String> {
-    entries(&snap.procs, &snap.groups, catalog, expanded)
-        .iter()
-        .map(|entry| match entry {
-            Entry::Group {
-                named,
-                cpu,
-                mem,
-                procs,
-                ..
-            } => format!("{} {cpu} {mem} x{procs}", named.title),
-            Entry::Proc { proc, member } => {
-                format!("{}{}", if *member { "  " } else { "" }, proc.pid)
-            }
-        })
-        .collect()
+    let empty = Catalogs::default();
+    entries(
+        &snap.procs,
+        &snap.groups,
+        catalog.unwrap_or(&empty),
+        HOST,
+        expanded,
+    )
+    .iter()
+    .map(|entry| match entry {
+        Entry::Group {
+            named,
+            cpu,
+            mem,
+            procs,
+            ..
+        } => format!("{} {cpu} {mem} x{procs}", named.title),
+        Entry::Proc { proc, member } => {
+            format!("{}{}", if *member { "  " } else { "" }, proc.pid)
+        }
+    })
+    .collect()
 }
 
 fn snapshot() -> Snapshot {
@@ -160,7 +171,7 @@ fn a_group_is_one_row_until_its_processes_are_asked_for() {
         ]
     );
     // One expanded, by the identity its sub-agent shares with it.
-    let shown = shape_with(&snap, Some(&catalog), |group| group == "thread:busy");
+    let shown = shape_with(&snap, Some(&catalog), |group| group == "thread:env/busy");
     assert_eq!(
         shown,
         [
@@ -172,7 +183,7 @@ fn a_group_is_one_row_until_its_processes_are_asked_for() {
             "app 1 40 x1",
         ]
     );
-    let flags: Vec<bool> = entries(&snap.procs, &snap.groups, Some(&catalog), |group| {
+    let flags: Vec<bool> = entries(&snap.procs, &snap.groups, &catalog, HOST, |group| {
         group == "dir:/repos/app"
     })
     .iter()

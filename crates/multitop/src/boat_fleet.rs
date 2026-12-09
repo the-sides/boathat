@@ -58,9 +58,8 @@ pub struct State {
     pub discovery_notice: Option<String>,
     pub discovered: bool,
     dismissed: BTreeSet<String>,
-    /// T3 Code's threads, on a machine that has T3 Code; otherwise never set,
-    /// and the process tables stay ungrouped.
-    pub(crate) threads: Option<std::sync::Arc<crate::t3::Catalog>>,
+    /// T3 Code catalogs from the fleet, keyed by the host that supplied each one.
+    pub(crate) threads: std::sync::Arc<crate::t3::Catalogs>,
     pub(crate) process_hover: std::cell::RefCell<crate::boat_process_hover::ProcessHover>,
     /// Where the last frame drew each thing in a process table that a click
     /// acts on, and what the click does.

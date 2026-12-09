@@ -281,7 +281,6 @@ where
     B::Error: std::error::Error + Send + Sync + 'static,
     S: tokio_stream::Stream<Item = std::io::Result<Event>> + Unpin,
 {
-    let mut boat_feed = matches!(fleet, super::Fleet::Boat(_)).then(super::boat::Feed::start);
     let boat_view_path = config_path.with_file_name("boat-view");
     let boat_display_path = config_path.with_file_name("boat-display.toml");
     // First, before the config read, the state read and the vault probe: a stop
@@ -314,6 +313,7 @@ where
     if let Some(boat) = &mut app.boat {
         boat.display = crate::boat_fleet::Display::load(&boat_display_path);
     }
+    let mut boat_feed = app.boat.as_ref().map(|_| super::boat::Feed::start(&app));
     update_compact_tile_size(terminal, &mut app);
     let (tx, mut rx) = mpsc::channel::<Msg>(512);
     let mut tasks = Tasks::new(app.panels.len());
