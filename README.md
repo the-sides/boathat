@@ -23,6 +23,12 @@ cd boathat
 ./boathat
 ```
 
+To update an existing checkout from any directory, download and run the
+[Boathat updater](https://raw.githubusercontent.com/the-sides/boathat/main/update-boathat.sh).
+It finds your checkout, fast-forwards `main`, rebuilds, and launches Boathat.
+If it finds more than one checkout, run the downloaded script with the folder
+you want to update as its argument. Press `t` to turn on Timmy.
+
 Requires Rust, the build backend's tools, and an authenticated Boat CLI.
 No GitHub App is required. Inventory refreshes every 15 seconds; metrics stream
 over SSH. Running boats, the local machine and [configured SSH hosts](docs/boat.md#ssh-hosts)
