@@ -51,8 +51,8 @@ in the list. Lease, size and cost apply to Boat sandboxes.
   reconnects automatically.
 - Click a stopped tile to dismiss it for the session. Press `c` to dismiss all
   stopped boxes from the list and grid. Press `C` to enable or disable automatic
-  dismissal. It starts off each session and clears current stopped boxes when
-  enabled. A later resume makes a dismissed boat visible again. Deleted boats
+  dismissal. In the regular view it starts off each session. Enabling it clears
+  current stopped boxes. A later resume makes a dismissed boat visible again. Deleted boats
   disappear on the next discovery.
 - Sandbox IDs identify boats across name and address changes. Connections use
   `boat ssh <id>` so Boat handles SSH key authorization and current destinations.
@@ -140,10 +140,18 @@ Per-process CPU on macOS was about 42 times too low on Apple silicon before
 this change, because the kernel's CPU-time units were read as nanoseconds.
 
 Press `m` to show or hide host memory and swap across stats, graphs, the fleet
-list, and Fetch. `t` cycles themes. In the stats grid, use `:text #RRGGBB` to set
+list, and Fetch. `Shift+t` cycles themes. In the stats grid, use `:text #RRGGBB` to set
 the text color and `:text default` to restore Matcha Dark Sea's text color.
-In Stats, `1` toggles CPU, `2` toggles memory and swap, `3` toggles network,
+In regular Stats, `1` toggles CPU, `2` toggles memory and swap, `3` toggles network,
 and `4` toggles processes. Boathat remembers panel visibility between launches.
+
+Press `t` to toggle Timmy mode. Every host tile shows CPU, memory and swap bars
+and a short status line. Busy hosts show the reason, such as I/O wait or
+sustained high CPU. Low disk space gets its own alert. If a tile has room, it
+shows another reason and a short trend for the main signal. The grid fits host
+tiles first so trends use only the space already available. Timmy mode defaults
+to automatically dismissing stopped boats. Press `C` to change that preference.
+Boathat remembers Timmy mode and its `C` setting between launches.
 
 Disk metrics start hidden. Press `d` to show or hide them in List, Graphs,
 and Stats. Boathat remembers this choice too. Linux I/O

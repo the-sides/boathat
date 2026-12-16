@@ -5,7 +5,7 @@ use tokio::sync::mpsc::Sender;
 use crate::app::{App, Command, Msg};
 
 use super::commands::execute_cmds;
-use super::nav_keys::{clamp_selection_to_filter, yank_selected_host};
+use super::nav_keys::{clamp_selection_to_filter, cycle_theme, yank_selected_host};
 use super::tasks::Tasks;
 use multitop_agent::SortBy;
 
@@ -53,11 +53,7 @@ pub(super) fn execute_palette_command(
             }
         }
     } else if input == "theme" || input.starts_with("theme ") {
-        app.cycle_theme();
-        if let Some(ref path) = app.config_path {
-            crate::config::save_theme(path, app.current_theme().name);
-        }
-        app.rerender_all(dims);
+        cycle_theme(app, dims);
     } else if input == "add server" || input == "add" {
         let load = crate::passwords::open(app, app.selected_panel, true);
         app.dispatch_credential_loads(load, tx);

@@ -147,13 +147,42 @@ fn rebuild_panels(app: &mut App, servers: Vec<Server>) -> bool {
     true
 }
 
+fn toggle_tim_mode(app: &mut App, in_stats_view: bool) {
+    let Some(state) = &mut app.boat else {
+        return;
+    };
+    state.display.tim_mode = !state.display.tim_mode;
+    if !state.display.tim_mode {
+        return;
+    }
+    state.list_open = false;
+    if state.auto_clear_enabled() {
+        state.clear_dead();
+        let servers = state.servers();
+        rebuild_panels(app, servers);
+    }
+    if !in_stats_view {
+        let _ = app.switch_stats();
+    }
+}
+
 /// Boat-specific keys. Run after text entry and confirmation have had a turn.
 pub(super) fn keys(key: KeyEvent, app: &mut App, dims: (u16, u16)) -> bool {
     let in_stats_view = View::current(app) == Some(View::Stats);
     let Some(state) = &mut app.boat else {
         return false;
     };
+    if key.code == KeyCode::Char('t') && key.modifiers.is_empty() {
+        toggle_tim_mode(app, in_stats_view);
+        return true;
+    }
     if key.modifiers.is_empty() {
+        if in_stats_view
+            && state.display.tim_mode
+            && matches!(key.code, KeyCode::Char('b' | 'm' | 'd' | '1'..='4'))
+        {
+            return true;
+        }
         if key.code == KeyCode::Char('m') {
             state.display.hide_memory = !state.display.hide_memory;
             app.rerender_all(dims);
@@ -190,9 +219,9 @@ pub(super) fn keys(key: KeyEvent, app: &mut App, dims: (u16, u16)) -> bool {
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
     {
         if key.code == KeyCode::Char('C') {
-            state.auto_clear = !state.auto_clear;
+            state.toggle_auto_clear();
         }
-        if key.code == KeyCode::Char('c') || state.auto_clear {
+        if key.code == KeyCode::Char('c') || state.auto_clear_enabled() {
             state.clear_dead();
             let servers = state.servers();
             rebuild_panels(app, servers);

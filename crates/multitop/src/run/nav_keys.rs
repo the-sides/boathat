@@ -82,12 +82,12 @@ pub(super) fn focus_and_navigation_keys(
             set_sort(app, SortBy::Mem, dims_rx, tx, tasks);
             return true;
         }
-        KeyCode::Char('t' | 'T') => {
-            app.cycle_theme();
-            if let Some(ref path) = app.config_path {
-                crate::config::save_theme(path, app.current_theme().name);
-            }
-            app.rerender_all(dims);
+        KeyCode::Char('t' | 'T')
+            if app.boat.is_none()
+                || key.code == KeyCode::Char('T') && key.modifiers.is_empty()
+                || key.modifiers == KeyModifiers::SHIFT =>
+        {
+            cycle_theme(app, dims);
             return true;
         }
         KeyCode::Char('+' | '=') => {
@@ -135,6 +135,14 @@ pub(super) fn focus_and_navigation_keys(
     }
 
     scroll_keys(key, app)
+}
+
+pub(super) fn cycle_theme(app: &mut App, dims: (u16, u16)) {
+    app.cycle_theme();
+    if let Some(ref path) = app.config_path {
+        crate::config::save_theme(path, app.current_theme().name);
+    }
+    app.rerender_all(dims);
 }
 
 /// The scrolling keys: a line, a page, or the ends of the pane.

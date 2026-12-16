@@ -59,6 +59,48 @@ fn boat_display_round_trips_to_the_next_session() {
 }
 
 #[test]
+fn tim_mode_defaults_to_auto_clear_and_remembers_a_manual_override() {
+    use crate::boat_fleet::Display;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("boat-display.toml");
+    std::fs::write(&path, "compact_boats = true\n").unwrap();
+    let mut app = super::super::boot::boot_boat_app(Vec::new(), View::List);
+    app.boat.as_mut().unwrap().display = Display::load(&path);
+    let initial = [("bx_a", "idle"), ("bx_b", "stopped")];
+    reconcile(&mut app, Ok(fleet(&initial)));
+    let press = |app: &mut App, key| {
+        assert!(keys(
+            KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE),
+            app,
+            (80, 24)
+        ));
+    };
+
+    press(&mut app, 't');
+    assert_eq!(View::current(&app), Some(View::Stats));
+    let state = app.boat.as_ref().unwrap();
+    assert!(state.auto_clear_enabled());
+    assert_eq!(state.list_rows().count(), 1);
+    assert!(state.display.compact_boats);
+    assert!(!state.is_compact_boat(&app, &app.panels[1]));
+
+    press(&mut app, 'C');
+    press(&mut app, 't');
+    press(&mut app, 't');
+    let state = app.boat.as_ref().unwrap();
+    assert!(!state.auto_clear_enabled());
+    state.display.save(&path).unwrap();
+    let mut restarted = super::super::boot::boot_boat_app(Vec::new(), View::Stats);
+    restarted.boat.as_mut().unwrap().display = Display::load(&path);
+    reconcile(&mut restarted, Ok(fleet(&initial)));
+    let restored = restarted.boat.as_ref().unwrap();
+    assert!(restored.display.tim_mode);
+    assert!(!restored.auto_clear_enabled());
+    assert_eq!(restored.list_rows().count(), 2);
+}
+
+#[test]
 fn discovery_keeps_selection_and_scrollback_when_another_boat_is_deleted() {
     let mut app = super::super::boot::boot_boat_app(Vec::new(), View::Graphs);
     assert!(reconcile(

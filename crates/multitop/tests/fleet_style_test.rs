@@ -59,6 +59,114 @@ fn text(buffer: &Buffer) -> String {
 }
 
 #[test]
+fn tim_mode_keeps_all_host_statuses_visible_and_uses_spare_rows_for_trends() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use multitop::{config::Server, panel::Panel, run};
+    use multitop_agent::proc_disk::IoPressure;
+    use std::sync::Arc;
+
+    let _guard = multitop::password_store::lock_for_test();
+    multitop::password_store::enable_mock_store();
+    let mut app = fixture();
+    let (tx, _rx) = tokio::sync::mpsc::channel(4);
+    let (_dims_tx, dims) = tokio::sync::watch::channel((100, 29));
+    let dims = Arc::new(dims);
+    let mut tasks = run::Tasks::new(3);
+    let mut press = |app: &mut App, key, modifiers| {
+        run::handle_key(
+            KeyEvent::new(KeyCode::Char(key), modifiers),
+            app,
+            (100, 29),
+            &dims,
+            &tx,
+            &mut tasks,
+        );
+    };
+    press(&mut app, 'b', KeyModifiers::NONE);
+    press(&mut app, 't', KeyModifiers::NONE);
+    let theme = app.theme_idx;
+    press(&mut app, 'T', KeyModifiers::SHIFT);
+    assert_ne!(app.theme_idx, theme);
+
+    app.panels.push(Panel::new(Server {
+        host: "demo-ssh".into(),
+        name: Some("Build server".into()),
+        ..Server::default()
+    }));
+    let sandbox = boat::parse_inventory(
+        br#"{"sandboxes":[{"id":"bx_demo","name":"Test Boat","state":"idle"}]}"#,
+    )
+    .unwrap()
+    .remove(0);
+    app.panels.push(Panel::new(sandbox.server()));
+    app.boat.as_mut().unwrap().inventory.push(sandbox);
+    for i in 0..3 {
+        for (panel, cpu, mem, disk, io_pressure) in [
+            (0, if i == 2 { 99.0 } else { 12.0 }, 56, 86, None),
+            (
+                1,
+                34.0,
+                95,
+                31,
+                Some(IoPressure {
+                    some_avg10: 58.0,
+                    full_avg10: 10.0,
+                }),
+            ),
+            (2, 26.0, 74, 96, None),
+        ] {
+            app.apply(Msg::Packet {
+                panel,
+                epoch: app.panels_epoch,
+                gen: app.panels[panel].gen,
+                dims: (100, 29),
+                payload: Payload::Monitor(Snapshot {
+                    cpu_pct: cpu,
+                    mem: Usage::new(100, mem),
+                    disk: Usage::new(100, disk),
+                    swap: Some(Usage::new(100, 46)),
+                    io_pressure,
+                    ..Snapshot::default()
+                }),
+            });
+        }
+    }
+
+    let roomy = text(&draw(&mut app, 100, 29));
+    let tight = text(&draw(&mut app, 68, 13));
+    for output in [&roomy, &tight] {
+        for expected in [
+            "This Mac [local]",
+            "Build server",
+            "Test Boat",
+            "Normal",
+            "Busy · I/O wait 58%",
+            "Needs attention · Disk 4% free",
+            "t Timmy on",
+            "C auto on",
+        ] {
+            assert!(output.contains(expected), "missing {expected}: {output}");
+        }
+        assert_eq!(output.matches("SWAP  46%").count(), 3);
+        assert!(!output.contains("proc┌"));
+    }
+    for label in [
+        "CPU trend",
+        "I/O trend",
+        "Disk trend",
+        "Also · Memory 95% used",
+    ] {
+        assert!(roomy.contains(label), "missing {label}");
+        assert!(!tight.contains(label), "crowded tile shows {label}");
+    }
+    press(&mut app, 't', KeyModifiers::NONE);
+    let regular = text(&draw(&mut app, 200, 58));
+    assert!(regular.contains("t Timmy off"));
+    assert!(regular.contains("proc┌"));
+    assert!(!regular.contains("Busy · I/O wait"));
+}
+
+#[test]
 fn framed_stats_keep_processes_on_right_and_scroll_them() {
     let _guard = multitop::password_store::lock_for_test();
     multitop::password_store::enable_mock_store();

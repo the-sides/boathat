@@ -62,6 +62,16 @@ impl Series {
     pub fn latest(&self) -> Option<f64> {
         self.samples.back().copied()
     }
+
+    pub(crate) fn recent_at_least(&self, count: usize, threshold: f64) -> bool {
+        self.samples.len() >= count
+            && self
+                .samples
+                .iter()
+                .rev()
+                .take(count)
+                .all(|&value| value >= threshold)
+    }
 }
 
 /// The sampled series a panel keeps.

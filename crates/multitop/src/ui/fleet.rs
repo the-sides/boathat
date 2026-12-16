@@ -26,32 +26,19 @@ pub fn draw(f: &mut Frame, app: &App, index: usize, area: Rect) -> Option<usize>
     let snapshot = state.fresh_sample(panel);
     let offline = boat::offline(&panel.server.host);
     let compact = state.is_compact_boat(app, panel);
+    let tim = state.display.tim_mode && panel.mode == Mode::Monitor;
     let graphs = (panel.mode == Mode::Graphs || compact) && !offline;
     let sandbox = boat::identity(&panel.server.host)
-        .filter(|_| graphs)
+        .filter(|_| graphs || tim)
         .and_then(|id| state.inventory.iter().find(|sandbox| sandbox.id == id));
     let graph_title = sandbox.map(boat::Sandbox::title);
     let name = graph_title
         .as_deref()
         .or(panel.server.name.as_deref())
         .unwrap_or(&panel.server.host);
-    let format_size = if panel.mode == Mode::Monitor {
-        fmt_memory
-    } else {
-        fmt_size
-    };
-    let swap = snapshot.filter(|_| !state.display.hide_memory).map(|snap| {
-        snap.swap.map_or_else(
-            || "SWAP unavailable".into(),
-            |usage| {
-                format!(
-                    "SWAP {}/{}",
-                    format_size(usage.used),
-                    format_size(usage.total)
-                )
-            },
-        )
-    });
+    let swap = snapshot
+        .filter(|_| !state.display.hide_memory && !tim)
+        .map(|snap| swap_label(snap, panel.mode));
     let suffix = if snapshot.is_none() && panel.last_monitor.is_some() && !offline {
         " | no live sample".into()
     } else {
@@ -83,7 +70,7 @@ pub fn draw(f: &mut Frame, app: &App, index: usize, area: Rect) -> Option<usize>
             content,
             &pal,
             app.graph_zoom,
-            &state.display,
+            state.display,
             GraphDetails {
                 size: sandbox.map(|sandbox| super::boat_list::size_label(sandbox.size())),
                 swap: swap.as_deref(),
@@ -93,10 +80,7 @@ pub fn draw(f: &mut Frame, app: &App, index: usize, area: Rect) -> Option<usize>
         return Some(0);
     }
     if let Some(snap) = snapshot.filter(|_| !graphs && panel.mode == Mode::Monitor) {
-        let content = metric_area(f, panel, inner, &pal, false);
-        return Some(super::fleet_stats::draw(
-            f, panel, snap, content, &pal, state,
-        ));
+        return Some(draw_monitor(f, panel, snap, inner, &pal, state));
     }
     if matches!(panel.mode, Mode::Monitor | Mode::Graphs) {
         let status = panel
@@ -126,6 +110,41 @@ pub fn draw(f: &mut Frame, app: &App, index: usize, area: Rect) -> Option<usize>
     let body: Vec<_> = lines.into_iter().skip(1).collect();
     f.render_widget(Paragraph::new(crate::ansi::to_text(&body)), inner);
     Some(0)
+}
+
+fn swap_label(snap: &Snapshot, mode: Mode) -> String {
+    let format_size = if mode == Mode::Monitor {
+        fmt_memory
+    } else {
+        fmt_size
+    };
+    snap.swap.map_or_else(
+        || "SWAP unavailable".into(),
+        |usage| {
+            format!(
+                "SWAP {}/{}",
+                format_size(usage.used),
+                format_size(usage.total)
+            )
+        },
+    )
+}
+
+fn draw_monitor(
+    f: &mut Frame,
+    panel: &crate::panel::Panel,
+    snap: &Snapshot,
+    area: Rect,
+    pal: &multitop_agent::palette_view::PaletteView,
+    state: &crate::boat_fleet::State,
+) -> usize {
+    let content = metric_area(f, panel, area, pal, false);
+    if state.display.tim_mode {
+        super::fleet_tim::draw(f, snap, &panel.history, content, pal, state.stats_text);
+        0
+    } else {
+        super::fleet_stats::draw(f, panel, snap, content, pal, state)
+    }
 }
 
 /// Notices take fixed space from the plots instead of turning the entire tile
@@ -201,7 +220,7 @@ fn draw_graphs(
     area: Rect,
     pal: &multitop_agent::palette_view::PaletteView,
     zoom: u8,
-    display: &Display,
+    display: Display,
     details: GraphDetails<'_>,
 ) {
     let history = &panel.history;

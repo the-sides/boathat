@@ -6,6 +6,7 @@ mod fleet_compact;
 mod fleet_groups;
 mod fleet_stats;
 mod fleet_stats_style;
+mod fleet_tim;
 pub(crate) mod group_kill_modal;
 mod keybar;
 mod keybar_confirm;

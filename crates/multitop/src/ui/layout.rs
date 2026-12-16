@@ -20,21 +20,42 @@ pub(super) const FULL_METRIC_HEIGHT: u16 = 20;
 const TILE_BORDER: u16 = 2;
 const PREFERRED_TILE_WIDTH: u32 = 96;
 const PREFERRED_TILE_HEIGHT: u32 = 26;
+const TIM_TILE_WIDTH: u16 = 32;
+// Borders, three meters, and the status. Secondary details and the trend use
+// extra rows within the tile, so they never influence how many tiles fit.
+const TIM_TILE_HEIGHT: u16 = 6;
+const TIM_PREFERRED_WIDTH: u32 = 60;
 
-fn grid_columns(body: Rect, panels: usize) -> usize {
-    let limit = panels.min(usize::from(body.width / MIN_AGENT_COLS).max(1));
+fn grid_columns(body: Rect, panels: usize, tim: bool) -> usize {
+    let (min_width, full_width, full_height, preferred_width, preferred_height) = if tim {
+        (
+            TIM_TILE_WIDTH,
+            TIM_TILE_WIDTH,
+            TIM_TILE_HEIGHT,
+            TIM_PREFERRED_WIDTH,
+            u32::from(TIM_TILE_HEIGHT),
+        )
+    } else {
+        (
+            MIN_AGENT_COLS,
+            FULL_METRIC_WIDTH + TILE_BORDER,
+            FULL_METRIC_HEIGHT + TILE_BORDER,
+            PREFERRED_TILE_WIDTH,
+            PREFERRED_TILE_HEIGHT,
+        )
+    };
+    let limit = panels.min(usize::from(body.width / min_width).max(1));
     (1..=limit)
         .max_by_key(|&cols| {
             let rows = panels.div_ceil(cols);
             let width = body.width / u16::try_from(cols).unwrap_or(u16::MAX);
             let height = body.height / u16::try_from(rows).unwrap_or(u16::MAX);
-            let full = width >= FULL_METRIC_WIDTH + TILE_BORDER
-                && height >= FULL_METRIC_HEIGHT + TILE_BORDER;
+            let full = width >= full_width && height >= full_height;
             // Maximise the smaller dimension relative to a readable dashboard.
             // Prefer full tiles whenever possible, then a balanced shape rather
             // than either very wide strips or narrow towers.
-            let scale = (u32::from(width) * PREFERRED_TILE_HEIGHT)
-                .min(u32::from(height) * PREFERRED_TILE_WIDTH);
+            let scale =
+                (u32::from(width) * preferred_height).min(u32::from(height) * preferred_width);
             (
                 full,
                 scale,
@@ -49,18 +70,18 @@ fn grid_columns(body: Rect, panels: usize) -> usize {
 #[must_use]
 pub fn regions(area: Rect, panels: usize) -> (Vec<Rect>, Rect) {
     let [body, keybar] = body_and_keybar(area);
-    (host_grid(body, panels), keybar)
+    (host_grid(body, panels, false), keybar)
 }
 
 fn body_and_keybar(area: Rect) -> [Rect; 2] {
     Layout::vertical([Constraint::Min(0), Constraint::Length(KEYBAR_H)]).areas(area)
 }
 
-fn host_grid(body: Rect, panels: usize) -> Vec<Rect> {
+fn host_grid(body: Rect, panels: usize, tim: bool) -> Vec<Rect> {
     if panels == 0 {
         return Vec::new();
     }
-    tile_grid(body, panels, grid_columns(body, panels), true)
+    tile_grid(body, panels, grid_columns(body, panels, tim), true)
 }
 
 fn tile_grid(body: Rect, panels: usize, columns: usize, stretch_last_row: bool) -> Vec<Rect> {
@@ -80,6 +101,14 @@ fn tile_grid(body: Rect, panels: usize, columns: usize, stretch_last_row: bool) 
 }
 
 pub fn panel_regions(app: &crate::app::App, area: Rect, shown: &[usize]) -> (Vec<Rect>, Rect) {
+    if app
+        .boat
+        .as_ref()
+        .is_some_and(|state| state.showing_tim_stats(app))
+    {
+        let [body, keybar] = body_and_keybar(area);
+        return (host_grid(body, shown.len(), true), keybar);
+    }
     let Some(state) = app
         .boat
         .as_ref()
@@ -115,9 +144,10 @@ pub fn panel_regions(app: &crate::app::App, area: Rect, shown: &[usize]) -> (Vec
     let (host_area, remaining) = super::meters::split_y(body, host_height);
     let (boat_area, _) = super::meters::split_y(remaining, boat_height);
     let mut rects = vec![Rect::ZERO; shown.len()];
-    for (slot, rect) in hosts
-        .into_iter()
-        .zip(host_grid(host_area, shown.len() - boats.len()))
+    for (slot, rect) in
+        hosts
+            .into_iter()
+            .zip(host_grid(host_area, shown.len() - boats.len(), false))
     {
         rects[slot] = rect;
     }

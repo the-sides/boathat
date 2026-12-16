@@ -56,7 +56,7 @@ pub fn draw(
     pal: &PaletteView,
     state: &crate::boat_fleet::State,
 ) -> usize {
-    let display = &state.display;
+    let display = state.display;
     let style = StatsStyle::new(pal, state.stats_text);
     let sidebar = !display.hide_memory
         || !display.hidden(StatsPanel::Network)
@@ -110,7 +110,7 @@ fn draw_sidebar(
     snap: &Snapshot,
     area: Rect,
     style: StatsStyle,
-    display: &crate::boat_fleet::Display,
+    display: crate::boat_fleet::Display,
 ) {
     let show_memory = !display.hide_memory;
     let show_network = !display.hidden(StatsPanel::Network);

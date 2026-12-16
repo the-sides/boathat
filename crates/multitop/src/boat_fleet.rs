@@ -118,6 +118,8 @@ pub(crate) enum StatsPanel {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub(crate) struct Display {
+    pub(crate) tim_mode: bool,
+    pub(crate) tim_auto_clear: bool,
     pub(crate) hide_memory: bool,
     pub(crate) compact_boats: bool,
     hide_cpu: bool,
@@ -129,6 +131,8 @@ pub(crate) struct Display {
 impl Default for Display {
     fn default() -> Self {
         Self {
+            tim_mode: false,
+            tim_auto_clear: true,
             hide_memory: false,
             compact_boats: false,
             hide_cpu: false,
@@ -140,7 +144,7 @@ impl Default for Display {
 }
 
 impl Display {
-    pub(crate) const fn hidden(&self, panel: StatsPanel) -> bool {
+    pub(crate) const fn hidden(self, panel: StatsPanel) -> bool {
         match panel {
             StatsPanel::Cpu => self.hide_cpu,
             StatsPanel::Network => self.hide_network,
@@ -195,8 +199,29 @@ impl State {
                 .is_some_and(|panel| panel.mode == crate::panel::Mode::Monitor)
     }
 
+    pub(crate) fn showing_tim_stats(&self, app: &crate::app::App) -> bool {
+        self.display.tim_mode && self.showing_stats(app)
+    }
+
+    pub(crate) const fn auto_clear_enabled(&self) -> bool {
+        if self.display.tim_mode {
+            self.display.tim_auto_clear
+        } else {
+            self.auto_clear
+        }
+    }
+
+    pub(crate) const fn toggle_auto_clear(&mut self) {
+        if self.display.tim_mode {
+            self.display.tim_auto_clear = !self.display.tim_auto_clear;
+        } else {
+            self.auto_clear = !self.auto_clear;
+        }
+    }
+
     pub(crate) fn is_compact_boat(&self, app: &crate::app::App, panel: &Panel) -> bool {
-        self.display.compact_boats
+        !self.display.tim_mode
+            && self.display.compact_boats
             && panel.mode == crate::panel::Mode::Monitor
             && identity(&panel.server.host).is_some()
             && self.showing_stats(app)
@@ -240,7 +265,7 @@ impl State {
                 self.visible.insert(boat.id.clone());
             }
         }
-        if self.auto_clear {
+        if self.auto_clear_enabled() {
             self.clear_dead();
         }
         self.servers()
@@ -357,7 +382,11 @@ pub fn summary(app: &crate::app::App) -> String {
     } else {
         format!("{:.1}%", weighted / f64::from(cores))
     };
-    let auto = if state.auto_clear { "on" } else { "off" };
+    let auto = if state.auto_clear_enabled() {
+        "on"
+    } else {
+        "off"
+    };
     let view = if state.list_open { "l grid" } else { "l list" };
     let hidden = if state.list_open || hidden == 0 {
         String::new()
@@ -374,7 +403,13 @@ pub fn summary(app: &crate::app::App) -> String {
     } else {
         "hide"
     };
-    let compact = if state.showing_stats(app) {
+    let tim = if state.display.tim_mode { "on" } else { "off" };
+    let controls = if state.showing_tim_stats(app) {
+        String::new()
+    } else {
+        format!("  {memory}  d {disk_key} disks")
+    };
+    let compact = if state.showing_stats(app) && !state.display.tim_mode {
         if state.display.compact_boats {
             "  b full boats"
         } else {
@@ -383,5 +418,5 @@ pub fn summary(app: &crate::app::App) -> String {
     } else {
         ""
     };
-    format!("{view}{compact}  {memory}  d {disk_key} disks  t theme  c clear  C auto {auto}  G graphs  s stats | {running} up | Fleet CPU {cpu} ({reporting}/{running} reporting){hidden} | / filter  q quit")
+    format!("{view}  t Timmy {tim}  T theme  c clear  C auto {auto}{compact}{controls}  G graphs  s stats | {running} up | Fleet CPU {cpu} ({reporting}/{running} reporting){hidden} | / filter  q quit")
 }
