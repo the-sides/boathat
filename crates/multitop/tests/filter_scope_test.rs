@@ -117,6 +117,7 @@ fn fetch(os: &str, model: &str) -> FetchSnapshot {
         cpu_model: "AMD EPYC 7763".into(),
         memory_str: "64G".into(),
         disk_str: "1T".into(),
+        fastfetch: None,
     }
 }
 

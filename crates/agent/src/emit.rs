@@ -17,8 +17,8 @@ pub(crate) fn emit_hello<W: std::io::Write>(out: &mut W) -> std::io::Result<()> 
     Ok(())
 }
 
-/// One fetch frame. On a terminal this is the text-only fallback — the full
-/// rendering with distro logos lives in the monitor crate's `fetch_render`.
+/// One fetch frame. Without Fastfetch, the agent's terminal view uses plain
+/// system details and the monitor crate adds its own distro logo.
 ///
 /// # Errors
 ///
@@ -34,6 +34,10 @@ pub fn emit_fetch<W: std::io::Write>(
     if !is_tty {
         emit_hello(out)?;
         out.write_all(&proto::encode_packet(&proto::Payload::Fetch(snap.clone())))?;
+        return out.flush();
+    }
+    if let Some(output) = &snap.fastfetch {
+        out.write_all(output.as_bytes())?;
         return out.flush();
     }
     let details = [

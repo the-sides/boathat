@@ -99,17 +99,22 @@ pub fn draw(f: &mut Frame, app: &App, index: usize, area: Rect) -> Option<usize>
         );
         return Some(0);
     }
-    let (lines, _) = pane_lines(
+    let scroll = if panel.showing_fastfetch() {
+        panel.scroll_offset
+    } else {
+        0
+    };
+    let (lines, offset) = pane_lines(
         app,
         index,
         usize::from(inner.height) + 1,
         usize::from(inner.width),
-        0,
+        scroll,
     );
     // The outer frame owns the title; pane_lines' placeholder row is omitted.
     let body: Vec<_> = lines.into_iter().skip(1).collect();
     f.render_widget(Paragraph::new(crate::ansi::to_text(&body)), inner);
-    Some(0)
+    Some(offset)
 }
 
 fn swap_label(snap: &Snapshot, mode: Mode) -> String {

@@ -282,6 +282,13 @@ fn encode_fetch(snap: &FetchSnapshot, buf: &mut Vec<u8>) {
     encode_str(&snap.cpu_model, buf);
     encode_str(&snap.memory_str, buf);
     encode_str(&snap.disk_str, buf);
+    // Optional trailer. Older readers stop at disk_str. Drop the entire
+    // trailer if it cannot fit, keeping the built-in card decodable.
+    if let Some(output) = &snap.fastfetch {
+        if output.len() <= MAX_PAYLOAD.saturating_sub(buf.len() - HEADER_LEN + 2) {
+            encode_str(output, buf);
+        }
+    }
 }
 
 fn encode_hello(h: &crate::proto::Hello, buf: &mut Vec<u8>) {

@@ -417,6 +417,14 @@ impl Panel {
         self.view = lines;
     }
 
+    pub(crate) fn showing_fastfetch(&self) -> bool {
+        self.mode == Mode::Fetch
+            && self
+                .last_fetch
+                .as_ref()
+                .is_some_and(|snap| snap.fastfetch.is_some())
+    }
+
     /// Redraw a placeholder body in `pal`. A placeholder is the app's own
     /// text, written before any frame arrived, so a theme or background change
     /// must reach it; a frame is redrawn by its renderer instead.

@@ -92,6 +92,7 @@ fn fetch_snapshot() -> FetchSnapshot {
         cpu_model: "AMD (8)".into(),
         memory_str: "2.0G/8.0G".into(),
         disk_str: "64G/256G".into(),
+        fastfetch: None,
     }
 }
 

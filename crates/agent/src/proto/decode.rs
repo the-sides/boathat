@@ -31,7 +31,7 @@ pub fn decode_packet(data: &[u8]) -> Option<Payload> {
         return None;
     }
 
-    let mut cur = Cursor::new(&data[8..]);
+    let mut cur = Cursor::new(&data[HEADER_LEN..HEADER_LEN + payload_len]);
     match mode {
         MODE_HELLO => decode_hello(&mut cur).map(Payload::Hello),
         MODE_MONITOR => decode_snapshot(&mut cur, version).map(Payload::Monitor),
@@ -71,6 +71,7 @@ fn decode_fetch(cur: &mut Cursor) -> Option<FetchSnapshot> {
         cpu_model: cur.read_str()?,
         memory_str: cur.read_str()?,
         disk_str: cur.read_str()?,
+        fastfetch: cur.read_str(),
     })
 }
 

@@ -21,6 +21,7 @@ pub struct FetchSnapshot {
     pub cpu_model: String,
     pub memory_str: String,
     pub disk_str: String,
+    pub fastfetch: Option<String>,
 }
 
 /// `Nd Nh Nm`, dropping the leading units that are zero.
@@ -332,5 +333,61 @@ pub fn sample_fetch(host: &str) -> FetchSnapshot {
         cpu_model: sample_cpu_model(),
         memory_str: mem_str,
         disk_str,
+        #[cfg(target_os = "linux")]
+        fastfetch: sample_fastfetch(),
+        #[cfg(not(target_os = "linux"))]
+        fastfetch: None,
     }
+}
+
+#[cfg(target_os = "linux")]
+fn sample_fastfetch() -> Option<String> {
+    use crate::escape::{scan, Token};
+    use std::process::{Command, Stdio};
+
+    if !proc::read_proc("/etc/os-release").lines().any(|line| {
+        line.strip_prefix("ID=")
+            .is_some_and(|id| id.trim_matches(['"', '\'']) == "omarchy")
+    }) {
+        return None;
+    }
+
+    let mut cmd = Command::new("fastfetch");
+    // Omarchy's Fastfetch config runs helpers that use OMARCHY_PATH. SSH
+    // launches this agent without the interactive shell's exports.
+    if std::env::var_os("OMARCHY_PATH").is_none() {
+        cmd.env("OMARCHY_PATH", "/usr/share/omarchy");
+    }
+    let output = cmd
+        .args([
+            "--pipe",
+            "false",
+            "--logo-type",
+            "builtin",
+            "--logo-padding-left",
+            "0",
+            "--logo-padding-right",
+            "2",
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+
+    // A pane needs text and colors. Fastfetch can also emit cursor and
+    // terminal mode commands, which belong to the surrounding terminal.
+    let mut frame = String::new();
+    let mut has_text = false;
+    scan(&output.stdout, |token| match token {
+        Token::Print(c) => {
+            has_text |= !c.is_whitespace();
+            frame.push(c);
+        }
+        Token::Control(b'\n') => frame.push('\n'),
+        Token::Csi(csi) if csi.is_sgr() => csi.write_to(&mut frame),
+        _ => {}
+    });
+    has_text.then_some(frame)
 }

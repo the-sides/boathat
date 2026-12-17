@@ -237,6 +237,7 @@ mod views {
             cpu_model: "Test CPU (8)".into(),
             memory_str: "8.0GiB/16.0GiB (50%)".into(),
             disk_str: "200.0GiB/500.0GiB (40%)".into(),
+            fastfetch: None,
         };
         (Mode::Fetch, Payload::Fetch(snapshot))
     }

@@ -320,6 +320,9 @@ impl App {
                         .as_ref()
                         .is_some_and(|fleet| fleet.display.hide_memory),
                 );
+                if snap.fastfetch.is_some() {
+                    p.scroll_offset = lines.len();
+                }
                 p.show_frame(lines);
             } else {
                 p.show_body(std::iter::once(format!(

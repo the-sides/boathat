@@ -201,6 +201,17 @@ pub(crate) fn render_fetch_with_memory(
     let mut out = Vec::with_capacity(crate::consts::FETCH_LINE_CAPACITY);
     out.push(center_header(&snap.user_host, cols, pal));
 
+    if let Some(output) = &snap.fastfetch {
+        out.extend(
+            output
+                .trim_end()
+                .lines()
+                .skip_while(|line| multitop_agent::color::strip_ansi(line).trim().is_empty())
+                .map(str::to_owned),
+        );
+        return out;
+    }
+
     let db = load_db();
 
     let colors_row = format!(
@@ -360,6 +371,7 @@ mod tests {
             cpu_model: "CPU".into(),
             memory_str: "1GiB/2GiB".into(),
             disk_str: "10GiB/20GiB".into(),
+            fastfetch: None,
         };
         let result = render_fetch(&snap, 80, 24, &PaletteView::for_theme(&KARE));
         assert_ne!(result, [] as [std::string::String; 0]);

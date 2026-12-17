@@ -92,6 +92,7 @@ fn fetch_snapshot() -> FetchSnapshot {
         cpu_model: "AMD EPYC (8)".into(),
         memory_str: "4.0G/16.0G (25%)".into(),
         disk_str: "100.0G/512.0G (20%)".into(),
+        fastfetch: None,
     }
 }
 
@@ -151,12 +152,28 @@ fn an_empty_snapshot_still_round_trips() {
 
 #[test]
 fn a_fetch_snapshot_survives_the_wire_intact() {
-    let snap = fetch_snapshot();
-    let Payload::Fetch(got) = decode_packet(&encode_packet(&Payload::Fetch(snap.clone()))).unwrap()
-    else {
-        panic!("wrong payload kind");
+    let mut snap = fetch_snapshot();
+    for output in [None, Some("\x1b[32m██\x1b[0m  OS: Omarchy\n".to_owned())] {
+        snap.fastfetch = output;
+        let packet = encode_packet(&Payload::Fetch(snap.clone()));
+        let Payload::Fetch(got) = decode_packet(&packet).unwrap() else {
+            panic!("wrong payload kind");
+        };
+        assert_eq!(got, snap);
+    }
+}
+
+#[test]
+fn oversized_fastfetch_output_keeps_the_builtin_card() {
+    let fallback = fetch_snapshot();
+    let snap = FetchSnapshot {
+        fastfetch: Some("█".repeat(32_768)),
+        ..fallback.clone()
     };
-    assert_eq!(got, snap);
+    assert_eq!(
+        decode_packet(&encode_packet(&Payload::Fetch(snap))),
+        Some(Payload::Fetch(fallback))
+    );
 }
 
 #[test]

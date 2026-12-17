@@ -1,19 +1,19 @@
-//! Fleet scrolling belongs to the process table, never the metric tile.
+//! Fleet panels can scroll the process table and full Fastfetch output.
 
 use super::App;
 use crate::panel::{Mode, Panel};
 
 impl App {
-    fn scrollable_panel(&mut self, index: usize) -> Option<&mut Panel> {
-        let fleet = self.boat.is_some();
+    fn scrollable_panel(&mut self, index: usize) -> Option<(&mut Panel, bool)> {
         let panel = self.panels.get_mut(index)?;
+        let scroll_from_top = self.boat.is_some() && !panel.showing_fastfetch();
         let processes = matches!(&panel.last_monitor,
             Some(multitop_agent::proto::Payload::Monitor(snap)) if !snap.procs.is_empty());
-        if fleet && (panel.mode != Mode::Monitor || !processes) {
+        if scroll_from_top && (panel.mode != Mode::Monitor || !processes) {
             panel.scroll_offset = 0;
             return None;
         }
-        Some(panel)
+        Some((panel, scroll_from_top))
     }
 
     pub fn scroll_up(&mut self, delta: usize) {
@@ -25,9 +25,8 @@ impl App {
     }
 
     pub fn scroll_panel_up(&mut self, index: usize, delta: usize) {
-        let fleet = self.boat.is_some();
-        if let Some(panel) = self.scrollable_panel(index) {
-            panel.scroll_offset = if fleet {
+        if let Some((panel, from_top)) = self.scrollable_panel(index) {
+            panel.scroll_offset = if from_top {
                 panel.scroll_offset.saturating_sub(delta)
             } else {
                 panel.scroll_offset.saturating_add(delta)
@@ -36,9 +35,8 @@ impl App {
     }
 
     pub fn scroll_panel_down(&mut self, index: usize, delta: usize) {
-        let fleet = self.boat.is_some();
-        if let Some(panel) = self.scrollable_panel(index) {
-            panel.scroll_offset = if fleet {
+        if let Some((panel, from_top)) = self.scrollable_panel(index) {
+            panel.scroll_offset = if from_top {
                 panel.scroll_offset.saturating_add(delta)
             } else {
                 panel.scroll_offset.saturating_sub(delta)
@@ -47,16 +45,14 @@ impl App {
     }
 
     pub fn scroll_to_top(&mut self) {
-        let fleet = self.boat.is_some();
-        if let Some(panel) = self.scrollable_panel(self.selected_panel) {
-            panel.scroll_offset = if fleet { 0 } else { Self::SCROLL_TOP };
+        if let Some((panel, from_top)) = self.scrollable_panel(self.selected_panel) {
+            panel.scroll_offset = if from_top { 0 } else { Self::SCROLL_TOP };
         }
     }
 
     pub fn scroll_to_bottom(&mut self) {
-        let fleet = self.boat.is_some();
-        if let Some(panel) = self.scrollable_panel(self.selected_panel) {
-            panel.scroll_offset = if fleet { Self::SCROLL_TOP } else { 0 };
+        if let Some((panel, from_top)) = self.scrollable_panel(self.selected_panel) {
+            panel.scroll_offset = if from_top { Self::SCROLL_TOP } else { 0 };
         }
     }
 }

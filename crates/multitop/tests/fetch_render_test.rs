@@ -32,6 +32,7 @@ fn snap(os: &str, kernel: &str) -> FetchSnapshot {
         cpu_model: "Test CPU (8)".into(),
         memory_str: "8.0GiB/16.0GiB (50%)".into(),
         disk_str: "64.0GiB/256.0GiB (25%)".into(),
+        fastfetch: None,
     }
 }
 
@@ -50,6 +51,17 @@ fn logo_line(out: &[String], row: usize) -> String {
 
 fn first_logo_chars(out: &[String]) -> Vec<char> {
     logo_line(out, 1).chars().collect()
+}
+
+#[test]
+fn fastfetch_keeps_its_color_and_rows_for_scrolling() {
+    let logo = "\x1b[32m██\x1b[0m  OS: Omarchy";
+    let snap = FetchSnapshot {
+        fastfetch: Some(format!("\x1b[m   \n{logo}\n  GPU: Test GPU\n\n")),
+        ..snap("Omarchy", "Linux")
+    };
+    let out = fetch_render::render_fetch(&snap, 80, 2, &pal());
+    assert_eq!(&out[1..], &[logo, "  GPU: Test GPU"]);
 }
 
 // ------------------------------------------------------------------------

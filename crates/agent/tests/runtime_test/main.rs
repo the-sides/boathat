@@ -78,6 +78,7 @@ fn fetch_snapshot() -> FetchSnapshot {
         cpu_model: "AMD EPYC (8)".into(),
         memory_str: "2.0G/8.0G (25%)".into(),
         disk_str: "64.0G/256.0G (25%)".into(),
+        fastfetch: None,
     }
 }
 

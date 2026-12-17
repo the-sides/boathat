@@ -175,6 +175,7 @@ impl App {
                 shown
             }
             multitop_agent::proto::Payload::Fetch(snap) => {
+                let was_showing_fastfetch = p.showing_fastfetch();
                 p.last_fetch = Some(snap.clone());
                 let shown = p.mode == Mode::Fetch && accepts;
                 if shown {
@@ -188,6 +189,9 @@ impl App {
                             .as_ref()
                             .is_some_and(|fleet| fleet.display.hide_memory),
                     );
+                    if snap.fastfetch.is_some() && !was_showing_fastfetch {
+                        p.scroll_offset = lines.len();
+                    }
                     p.show_frame(lines);
                 }
                 shown
