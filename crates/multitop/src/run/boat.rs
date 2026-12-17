@@ -203,7 +203,7 @@ pub(super) fn keys(key: KeyEvent, app: &mut App, dims: (u16, u16)) -> bool {
         return false;
     };
     if key.code == KeyCode::Char('f') && key.modifiers.is_empty() {
-        state.fire_started = state.fire_started.is_none().then(std::time::Instant::now);
+        state.toggle_fire();
         return true;
     }
     if key.code == KeyCode::Char('t') && key.modifiers.is_empty() {

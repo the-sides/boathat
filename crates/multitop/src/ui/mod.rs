@@ -18,6 +18,7 @@ mod windowing;
 
 pub use crate::refit::{refit_header, refit_line};
 pub use draw::draw;
+pub(crate) use fire::next_fire_frame;
 pub use keybar::{keybar_badges, keybar_content, keybar_line, mode_pair, FilterHint};
 pub(crate) use layout::panel_regions;
 pub use layout::{agent_dims, regions, KEYBAR_H, MIN_AGENT_COLS, MIN_AGENT_ROWS};

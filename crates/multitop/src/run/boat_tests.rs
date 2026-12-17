@@ -224,6 +224,70 @@ fn fire_requires_the_toggle_and_more_than_four_running_boats() {
     assert!(keys(fire, &mut app, (100, 30)));
     assert!(app.boat.as_ref().unwrap().fire().is_none());
     assert!(!app.in_fetch());
+
+    app.boat.as_mut().unwrap().fire = crate::boat_fleet::Fire::Unavailable;
+    let preferences = app.boat.as_ref().unwrap().display;
+    assert!(keys(fire, &mut app, (100, 30)));
+    assert!(app.boat.as_ref().unwrap().fire().is_none());
+    assert_eq!(app.boat.as_ref().unwrap().display, preferences);
+    assert!(crate::boat_fleet::summary(&app).contains("fire unavailable"));
+}
+
+#[test]
+fn regular_and_timmy_fire_preferences_survive_mode_changes_and_restarts() {
+    use crate::boat_fleet::Display;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("boat-display.toml");
+    // Existing preferences have no fire settings.
+    std::fs::write(&path, "compact_boats = true\n").unwrap();
+    let launch = || {
+        let mut app = super::super::boot::boot_boat_app(Vec::new(), View::Stats);
+        app.boat.as_mut().unwrap().display = Display::load(&path);
+        let boats = fleet(&[
+            ("bx_a", "idle"),
+            ("bx_b", "idle"),
+            ("bx_c", "idle"),
+            ("bx_d", "idle"),
+            ("bx_e", "idle"),
+        ]);
+        reconcile(&mut app, Ok(boats));
+        app
+    };
+    let press = |app: &mut App, key| {
+        let event = KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE);
+        assert!(keys(event, app, (100, 30)));
+    };
+    let active = |app: &App| app.boat.as_ref().unwrap().fire().is_some();
+
+    let mut app = launch();
+    assert!(!active(&app));
+    press(&mut app, 't');
+    assert!(active(&app));
+    press(&mut app, 'f');
+    assert!(!active(&app));
+    press(&mut app, 't');
+    assert!(!active(&app));
+    press(&mut app, 'f');
+    assert!(active(&app));
+    app.boat.as_ref().unwrap().display.save(&path).unwrap();
+
+    let mut restarted = launch();
+    assert!(restarted.boat.as_ref().unwrap().display.compact_boats);
+    assert!(active(&restarted));
+    press(&mut restarted, 't');
+    assert!(!active(&restarted));
+    restarted
+        .boat
+        .as_ref()
+        .unwrap()
+        .display
+        .save(&path)
+        .unwrap();
+    let mut timmy = launch();
+    assert!(!active(&timmy));
+    press(&mut timmy, 't');
+    assert!(active(&timmy));
 }
 
 #[test]

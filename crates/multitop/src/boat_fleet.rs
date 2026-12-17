@@ -42,6 +42,18 @@ impl From<WindowSize> for CompactTile {
     }
 }
 
+// Terminal support and the animation clock belong to this session only.
+pub(crate) enum Fire {
+    Unavailable,
+    Available(Instant),
+}
+
+impl Default for Fire {
+    fn default() -> Self {
+        Self::Available(Instant::now())
+    }
+}
+
 #[derive(Default)]
 pub struct State {
     pub(crate) ssh_servers: Vec<Server>,
@@ -51,7 +63,7 @@ pub struct State {
     pub(crate) usage: BTreeMap<String, Usage>,
     pub auto_clear: bool,
     pub(crate) display: Display,
-    pub(crate) fire_started: Option<Instant>,
+    pub(crate) fire: Fire,
     pub(crate) stats_text: Option<multitop_agent::surface::Rgb>,
     pub(crate) compact_tile: CompactTile,
     pub list_open: bool,
@@ -121,6 +133,8 @@ pub(crate) enum StatsPanel {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub(crate) struct Display {
+    fire: bool,
+    tim_fire: bool,
     pub(crate) tim_mode: bool,
     pub(crate) tim_auto_clear: bool,
     pub(crate) hide_memory: bool,
@@ -134,6 +148,8 @@ pub(crate) struct Display {
 impl Default for Display {
     fn default() -> Self {
         Self {
+            fire: false,
+            tim_fire: true,
             tim_mode: false,
             tim_auto_clear: true,
             hide_memory: false,
@@ -147,6 +163,14 @@ impl Default for Display {
 }
 
 impl Display {
+    const fn fire_enabled(self) -> bool {
+        if self.tim_mode {
+            self.tim_fire
+        } else {
+            self.fire
+        }
+    }
+
     pub(crate) const fn hidden(self, panel: StatsPanel) -> bool {
         match panel {
             StatsPanel::Cpu => self.hide_cpu,
@@ -201,8 +225,28 @@ impl State {
             .count()
     }
 
+    pub(crate) fn toggle_fire(&mut self) {
+        let Fire::Available(started) = &mut self.fire else {
+            return;
+        };
+        let enabled = if self.display.tim_mode {
+            &mut self.display.tim_fire
+        } else {
+            &mut self.display.fire
+        };
+        *enabled = !*enabled;
+        if *enabled {
+            *started = Instant::now();
+        }
+    }
+
     pub(crate) fn fire(&self) -> Option<(usize, Instant)> {
-        let started = self.fire_started?;
+        let Fire::Available(started) = self.fire else {
+            return None;
+        };
+        if !self.display.fire_enabled() {
+            return None;
+        }
         let running = self.running_count();
         (running > 4).then_some((running, started))
     }
@@ -416,10 +460,10 @@ pub fn summary(app: &crate::app::App) -> String {
         "hide"
     };
     let tim = if state.display.tim_mode { "on" } else { "off" };
-    let fire = if state.fire_started.is_some() {
-        "on"
-    } else {
-        "off"
+    let fire = match state.fire {
+        Fire::Unavailable => "unavailable",
+        Fire::Available(_) if state.display.fire_enabled() => "on",
+        Fire::Available(_) => "off",
     };
     let controls = if state.showing_tim_stats(app) {
         String::new()

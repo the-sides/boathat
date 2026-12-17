@@ -312,6 +312,12 @@ where
     };
     if let Some(boat) = &mut app.boat {
         boat.display = crate::boat_fleet::Display::load(&boat_display_path);
+        // Without color the half blocks would be solid stripes across the text.
+        if crossterm::style::Colored::ansi_color_disabled_memoized()
+            || std::env::var("TERM").is_ok_and(|term| term == "dumb")
+        {
+            boat.fire = crate::boat_fleet::Fire::Unavailable;
+        }
     }
     let mut boat_feed = app
         .boat
@@ -328,14 +334,18 @@ where
     // Tracks which panel list the running tasks were started for.
     let mut known_epoch = app.panels_epoch;
     let mut resize_at: Option<Instant> = None;
-    let mut fire_tick = tokio::time::interval(std::time::Duration::from_millis(66));
-    fire_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut dirty = true;
     // Set when the terminal itself fails. Reported after the killed-upgrade
     // notice rather than instead of it.
     let mut fatal: Option<std::io::Error> = None;
 
     loop {
+        let fire_at = app
+            .boat
+            .as_ref()
+            .filter(|_| app.password_manager.is_none())
+            .and_then(crate::boat_fleet::State::fire)
+            .map(|(_, started)| Instant::from_std(crate::ui::next_fire_frame(started)));
         if dirty {
             diag.set_phase(Phase::Drawing);
             if let Err(e) = terminal.draw(|f| crate::ui::draw(f, &mut app)) {
@@ -348,12 +358,6 @@ where
             .boat
             .as_mut()
             .and_then(|state| state.process_hover.get_mut().refresh_at());
-        let animate_fire = app.password_manager.is_none()
-            && app
-                .boat
-                .as_ref()
-                .and_then(crate::boat_fleet::State::fire)
-                .is_some();
 
         tokio::select! {
             update = super::boat::next(&mut boat_feed) => {
@@ -445,7 +449,7 @@ where
             () = tokio::time::sleep_until(process_refresh_at.unwrap_or_else(Instant::now)), if process_refresh_at.is_some() => {
                 dirty = true;
             }
-            _ = fire_tick.tick(), if animate_fire => {
+            () = tokio::time::sleep_until(fire_at.unwrap_or_else(Instant::now)), if fire_at.is_some() => {
                 dirty = true;
             }
         }

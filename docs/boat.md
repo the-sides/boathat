@@ -39,8 +39,16 @@ the Docker socket. Configured hosts stay in the grid and show up as SSH rows
 in the list. Lease, size and cost apply to Boat sandboxes.
 
 Press `Shift+F` for system info. The Fetch view stays open as boats join or
-leave. Press `f` to toggle fire behind the dashboard for this session. The
-flames appear above four running boats and grow with the fleet.
+leave. Press `f` to toggle fire behind the dashboard. Boathat remembers
+the setting separately for regular mode and Timmy mode. Fire starts off
+in regular mode and on in Timmy mode. Turning it off in Timmy mode keeps
+it off until you turn it on again.
+
+The flames appear above four running boats and grow with the fleet. Fire animates
+at 16 frames per second using ordinary terminal colors. Letters and numbers
+use the average flame color in each cell, with the text color adjusted for
+readability. No terminal graphics protocol is required. With `NO_COLOR` set
+to a nonempty value or `TERM=dumb`, the dashboard leaves fire off.
 
 ## Fleet and lifecycle
 
