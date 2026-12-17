@@ -53,8 +53,7 @@ async fn replace_agent(server: &Server) -> Result<String, String> {
             server.host
         ));
     };
-    let token = format!("{}", std::process::id());
-    ssh::upload_agent(server, arch, &token).await?;
+    ssh::upload_agent(server, arch).await?;
     Ok(format!("\u{2713} agent replaced on {}", server.host))
 }
 

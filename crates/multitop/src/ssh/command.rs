@@ -48,8 +48,8 @@ pub fn bootstrap_script(mode: Mode, display_ip: &str, sort: SortBy) -> String {
 
 /// Command that receives the agent on stdin and installs it atomically.
 ///
-/// `token` makes the staging name unique so two panels bootstrapping the same
-/// host cannot have one `mv` the file another is still writing.
+/// Each upload gets a private staging file outside the installed-agent glob.
+/// Monitor and Fetch can install the same build on the same host concurrently.
 ///
 /// # Why the size is checked before the `mv`
 ///
@@ -66,17 +66,16 @@ pub fn bootstrap_script(mode: Mode, display_ip: &str, sort: SortBy) -> String {
 /// check, the staging file is removed rather than left to accumulate, and the
 /// command exits non-zero so the failure is reported instead of installed.
 #[must_use]
-pub fn upload_command(hash: &str, token: &str, expected: usize) -> String {
-    let dir = "~/.cache/multitop";
-    let final_path = format!("{dir}/agent-{hash}");
-    let staging = format!("{final_path}.{token}");
-    // `tr -d` because `wc -c` pads its output with leading blanks on some
-    // systems, and `[ "  123" = "123" ]` is false.
+pub fn upload_command(hash: &str, expected: usize) -> String {
+    // Trim the whitespace some systems add around the byte count.
     format!(
-        "mkdir -p {dir} && cat > {staging} \
-         && [ \"$(wc -c < {staging} | tr -d '[:space:]')\" = \"{expected}\" ] \
-         && chmod 755 {staging} && mv -f {staging} {final_path} \
-         || {{ rm -f {staging}; echo \"agent upload was incomplete\" >&2; exit 1; }}"
+        "dir=\"$HOME/.cache/multitop\"; mkdir -p \"$dir\" \
+         && staging=$(mktemp \"$dir/.upload-XXXXXX\") || exit 1; \
+         trap 'rm -f \"$staging\"' EXIT; \
+         cat > \"$staging\" \
+         && [ \"$(wc -c < \"$staging\" | tr -d '[:space:]')\" = \"{expected}\" ] \
+         && chmod 755 \"$staging\" && mv -f \"$staging\" \"$dir/agent-{hash}\" \
+         || {{ echo \"agent upload was incomplete\" >&2; exit 1; }}"
     )
 }
 

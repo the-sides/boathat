@@ -117,11 +117,9 @@ mod upload_command_tests {
         }
     }
 
-    /// Run the real upload script under `sh` against a scratch HOME, feeding it
-    /// `payload` on stdin, and report (exit ok, whether the agent landed).
-    fn run(payload: &[u8], expected: usize, home: &std::path::Path) -> (bool, bool) {
-        let script = upload_command("deadbeef", "tok", expected).replace("~/", "$HOME/");
-        let mut child = Reap::spawn(
+    fn start_upload(expected: usize, home: &std::path::Path) -> Reap {
+        let script = upload_command("deadbeef", expected);
+        Reap::spawn(
             std::process::Command::new("sh")
                 .arg("-c")
                 .arg(&script)
@@ -129,11 +127,42 @@ mod upload_command_tests {
                 .stdin(std::process::Stdio::piped())
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null()),
-        );
+        )
+    }
+
+    /// Run the actual upload command and report (exit ok, agent installed).
+    fn run(payload: &[u8], expected: usize, home: &std::path::Path) -> (bool, bool) {
+        let mut child = start_upload(expected, home);
         child.take_stdin().write_all(payload).unwrap();
         let ok = child.wait_success();
         let landed = home.join(".cache/multitop/agent-deadbeef").exists();
         (ok, landed)
+    }
+
+    #[test]
+    fn concurrent_uploads_do_not_share_a_staging_file() {
+        let scratch = tempfile::tempdir().unwrap();
+        let cache = scratch.path().join(".cache/multitop");
+        let payload = b"agent bytes";
+        let mut monitor = start_upload(payload.len(), scratch.path());
+        let mut fetch = start_upload(payload.len(), scratch.path());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while std::fs::read_dir(&cache).map_or(0, Iterator::count) != 2 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "uploads did not stage independently"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        monitor.take_stdin().write_all(payload).unwrap();
+        assert!(monitor.wait_success());
+        fetch.take_stdin().write_all(payload).unwrap();
+        assert!(fetch.wait_success());
+        assert_eq!(
+            std::fs::read(cache.join("agent-deadbeef")).unwrap(),
+            payload
+        );
+        assert_eq!(std::fs::read_dir(cache).unwrap().count(), 1);
     }
 
     fn scratch(name: &str) -> std::path::PathBuf {

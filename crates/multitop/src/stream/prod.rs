@@ -253,8 +253,7 @@ pub async fn connect(
             "\u{2192} installing agent ({})...",
             arch.label()
         )));
-        let token = format!("{}", std::process::id());
-        ssh::upload_agent(server, arch, &token).await?;
+        ssh::upload_agent(server, arch).await?;
     }
     unreachable!("loop returns on both attempts")
 }

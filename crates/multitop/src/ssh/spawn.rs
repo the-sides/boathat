@@ -217,7 +217,7 @@ pub async fn spawn_exec(server: &Server, request: &ExecFrame) -> io::Result<Exec
 /// # Errors
 ///
 /// Returns an error string if agent binary is missing or upload fails.
-pub async fn upload_agent(server: &Server, arch: Arch, token: &str) -> Result<(), String> {
+pub async fn upload_agent(server: &Server, arch: Arch) -> Result<(), String> {
     let Some(bytes) = arch.binary() else {
         return Err(format!(
             "No {} agent was built into this binary. Rebuild with ./build.sh to include it.",
@@ -226,7 +226,7 @@ pub async fn upload_agent(server: &Server, arch: Arch, token: &str) -> Result<()
     };
 
     let mut child = ssh_command(server)
-        .arg(upload_command(arch.hash(), token, bytes.len()))
+        .arg(upload_command(arch.hash(), bytes.len()))
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())

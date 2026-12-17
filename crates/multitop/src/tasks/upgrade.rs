@@ -176,8 +176,7 @@ async fn install_agent(
             line: status_line(format!("\u{2192} installing the agent on {}", server.host)),
         })
         .await;
-    let token = format!("{}-{gen}", std::process::id());
-    ssh::upload_agent(server, arch, &token)
+    ssh::upload_agent(server, arch)
         .await
         .map_err(|e| status_line(format!("\u{26A0} {e}")))
 }
