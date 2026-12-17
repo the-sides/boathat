@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Find an existing Boathat checkout, fast-forward main, rebuild, and launch.
+# Find an existing Boathat checkout, fast-forward main, and rebuild.
 set -eo pipefail
 
 usage() {
-    printf 'Usage: bash %s [checkout-directory]\n' "${0##*/}"
+    printf 'Usage: bash %s [--no-launch | --install-launcher] [checkout-directory]\n' "${0##*/}"
 }
 
 fail() {
@@ -59,8 +59,26 @@ add_candidate() {
     candidates+=("$candidate")
 }
 
+install_launcher() {
+    local bin="$HOME/.local/bin" launcher
+    launcher="$bin/boathat"
+    mkdir -p -- "$bin"
+    if [[ -e "$launcher" || -L "$launcher" ]]; then
+        printf 'Kept the existing launcher at %s.\n' "$launcher"
+    else
+        ln -s -- "$checkout/boathat" "$launcher"
+        printf 'Installed the launcher at %s.\n' "$launcher"
+    fi
+    case :$PATH: in
+        *":$bin:"*) printf 'Run boathat to open it, or boathat update next time.\n' ;;
+        *) printf 'Run %q to open it, or %q update next time.\n' "$launcher" "$launcher" ;;
+    esac
+}
+
+mode=launch
 case ${1-} in
     -h|--help) usage; exit 0 ;;
+    --no-launch|--install-launcher) mode=$1; shift ;;
 esac
 [[ $# -le 1 ]] || { usage >&2; exit 1; }
 command -v git >/dev/null || fail 'Install Git, then run the updater again.'
@@ -109,5 +127,11 @@ git merge-base --is-ancestor HEAD FETCH_HEAD || fail 'Local main has commits out
 git merge --ff-only FETCH_HEAD
 # The repo's launcher reads target/release even when Cargo has a global target dir.
 CARGO_TARGET_DIR="$checkout/target" ./build.sh
-printf '\nPress t to turn on Timmy in Stats.\n'
-exec ./boathat
+case $mode in
+    --no-launch) printf '\nBoathat is up to date. Run boathat to open it.\n' ;;
+    --install-launcher) install_launcher ;;
+    launch)
+        printf '\nPress t to turn on Timmy in Stats.\n'
+        exec ./boathat
+        ;;
+esac

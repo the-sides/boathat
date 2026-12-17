@@ -1,10 +1,31 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-project_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+launcher=${BASH_SOURCE[0]}
+while [[ -L "$launcher" ]]; do
+    target=$(readlink "$launcher")
+    case $target in
+        /*) launcher=$target ;;
+        *) launcher=$(dirname -- "$launcher")/$target ;;
+    esac
+done
+project_dir="$(cd -P -- "$(dirname -- "$launcher")" && pwd)"
+
+if [[ ${1-} == update ]]; then
+    if [[ $# -gt 1 ]]; then
+        if [[ $# -eq 2 && ( $2 == --help || $2 == -h ) ]]; then
+            printf 'boathat update fetches the latest Boathat main branch and rebuilds.\n'
+            exit 0
+        fi
+        printf 'Usage: boathat update\n' >&2
+        exit 1
+    fi
+    exec bash "$project_dir/update-boathat.sh" --no-launch "$project_dir"
+fi
+
 dashboard="$project_dir/target/release/multitop"
 if [ ! -x "$dashboard" ]; then
-    printf 'Build the dashboard first: cd %q && ./build.sh --backend zigbuild\n' "$project_dir" >&2
+    printf 'Build the dashboard first with %q update.\n' "$project_dir/boathat" >&2
     exit 1
 fi
 exec "$dashboard" --boat "$@"
