@@ -1,6 +1,7 @@
 mod boat_list;
 mod dead;
 mod draw;
+mod fire;
 mod fleet;
 mod fleet_compact;
 mod fleet_groups;

@@ -4,7 +4,7 @@ use std::path::Path;
 
 use crate::app::App;
 use crate::boat::Sandbox;
-use crate::boat_fleet::{panel_key, StatsPanel};
+use crate::boat_fleet::{panel_key, State, StatsPanel};
 use crate::config::Server;
 use crate::panel::{Mode, Panel};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
@@ -115,16 +115,22 @@ fn rebuild_panels(app: &mut App, servers: Vec<Server>) -> bool {
                 .iter()
                 .find(|p| !crate::boat::offline(&p.server.host))
         })
-        .map_or(Mode::Monitor, |p| p.mode.for_startup());
+        .map_or(Mode::Monitor, |p| match p.mode {
+            Mode::Fetch => Mode::Fetch,
+            mode => mode.for_startup(),
+        });
     let mut old = std::mem::take(&mut app.panels);
     for server in servers {
         let key = panel_key(&server);
         let previous = old.iter().position(|p| panel_key(&p.server) == key);
         let mut panel = previous.map_or_else(|| Panel::new(server.clone()), |i| old.remove(i));
         let changed = panel.server.host != server.host;
+        if changed {
+            panel.last_fetch = None;
+        }
         panel.server = server;
         panel.gen = generation;
-        panel.mode = if previous.is_none() || changed {
+        panel.mode = if fleet_mode == Mode::Fetch || previous.is_none() || changed {
             fleet_mode
         } else {
             panel.mode.for_startup()
@@ -138,7 +144,13 @@ fn rebuild_panels(app: &mut App, servers: Vec<Server>) -> bool {
         } else if changed {
             panel.last_monitor = None;
             panel.last_frame = None;
-            panel.show_body(["Connecting to Boat…".into()]);
+            panel.show_body([if panel.mode == Mode::Fetch {
+                "Fetching system info…".into()
+            } else {
+                "Connecting to Boat…".into()
+            }]);
+        } else if previous.is_none() && panel.mode == Mode::Fetch {
+            panel.show_body(["Fetching system info…".into()]);
         }
         app.panels.push(panel);
     }
@@ -190,6 +202,10 @@ pub(super) fn keys(key: KeyEvent, app: &mut App, dims: (u16, u16)) -> bool {
     let Some(state) = &mut app.boat else {
         return false;
     };
+    if key.code == KeyCode::Char('f') && key.modifiers.is_empty() {
+        state.fire_started = state.fire_started.is_none().then(std::time::Instant::now);
+        return true;
+    }
     if key.code == KeyCode::Char('t') && key.modifiers.is_empty() {
         toggle_tim_mode(app, in_stats_view);
         return true;
@@ -255,7 +271,15 @@ pub(super) fn keys(key: KeyEvent, app: &mut App, dims: (u16, u16)) -> bool {
     if !state.list_open {
         return false;
     }
+    list_key(key, state, app.filter_query.trim().is_empty())
+}
+
+fn list_key(key: KeyEvent, state: &mut State, filter_is_empty: bool) -> bool {
     match key.code {
+        _ if super::handle_key::is_fetch_key(key) => {
+            state.list_open = false;
+            return false;
+        }
         KeyCode::Char('D' | 'd')
             if key.modifiers == KeyModifiers::SHIFT
                 || (key.code == KeyCode::Char('D') && key.modifiers.is_empty()) =>
@@ -267,7 +291,7 @@ pub(super) fn keys(key: KeyEvent, app: &mut App, dims: (u16, u16)) -> bool {
             state.list_open = false;
             return false;
         }
-        KeyCode::Esc if app.filter_query.trim().is_empty() => state.list_open = false,
+        KeyCode::Esc if filter_is_empty => state.list_open = false,
         KeyCode::Up | KeyCode::Char('k' | 'K') => {
             state.list_scroll = state.list_scroll.saturating_sub(1);
         }

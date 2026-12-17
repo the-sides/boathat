@@ -51,6 +51,7 @@ pub struct State {
     pub(crate) usage: BTreeMap<String, Usage>,
     pub auto_clear: bool,
     pub(crate) display: Display,
+    pub(crate) fire_started: Option<Instant>,
     pub(crate) stats_text: Option<multitop_agent::surface::Rgb>,
     pub(crate) compact_tile: CompactTile,
     pub list_open: bool,
@@ -193,6 +194,19 @@ pub(crate) fn panel_key(server: &Server) -> Cow<'_, str> {
 }
 
 impl State {
+    fn running_count(&self) -> usize {
+        self.inventory
+            .iter()
+            .filter(|boat| boat.is_running())
+            .count()
+    }
+
+    pub(crate) fn fire(&self) -> Option<(usize, Instant)> {
+        let started = self.fire_started?;
+        let running = self.running_count();
+        (running > 4).then_some((running, started))
+    }
+
     fn showing_stats(&self, app: &crate::app::App) -> bool {
         !self.list_open
             && app
@@ -352,11 +366,7 @@ pub fn summary(app: &crate::app::App) -> String {
     let Some(state) = &app.boat else {
         return String::new();
     };
-    let running = state
-        .inventory
-        .iter()
-        .filter(|boat| boat.is_running())
-        .count();
+    let running = state.running_count();
     let hidden = state
         .inventory
         .iter()
@@ -406,6 +416,11 @@ pub fn summary(app: &crate::app::App) -> String {
         "hide"
     };
     let tim = if state.display.tim_mode { "on" } else { "off" };
+    let fire = if state.fire_started.is_some() {
+        "on"
+    } else {
+        "off"
+    };
     let controls = if state.showing_tim_stats(app) {
         String::new()
     } else {
@@ -420,5 +435,5 @@ pub fn summary(app: &crate::app::App) -> String {
     } else {
         ""
     };
-    format!("{view}  t Timmy {tim}  T theme  c clear  C auto {auto}{compact}{controls}  G graphs  s stats | {running} up | Fleet CPU {cpu} ({reporting}/{running} reporting){hidden} | / filter  q quit")
+    format!("{view}  f fire {fire}  F fetch  t Timmy {tim}  T theme  c clear  C auto {auto}{compact}{controls}  G graphs  s stats | {running} up | Fleet CPU {cpu} ({reporting}/{running} reporting){hidden} | / filter  q quit")
 }

@@ -39,6 +39,19 @@ pub(super) fn settle_iteration<B>(
         tasks.fit_to(app.panels.len());
         refit(terminal, dims, app);
         restart_all_agents(app, dims_rx, tx, tasks);
+        let fetches = app
+            .panels
+            .iter()
+            .enumerate()
+            .filter(|(_, panel)| {
+                panel.mode == crate::mode::Mode::Fetch && !crate::boat::offline(&panel.server.host)
+            })
+            .map(|(panel, state)| crate::app::Command::RunFetch {
+                panel,
+                gen: state.gen,
+            })
+            .collect();
+        super::commands::execute_cmds(fetches, app, dims.current(), tx, tasks);
     }
     diag.bump_iter();
     if let Some((seq, sig)) = diag.take_request() {

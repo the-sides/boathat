@@ -1,4 +1,4 @@
-//! Fleet panels can scroll the process table and full Fastfetch output.
+//! Fleet panels can scroll the process table and Fetch output.
 
 use super::App;
 use crate::panel::{Mode, Panel};
@@ -6,7 +6,7 @@ use crate::panel::{Mode, Panel};
 impl App {
     fn scrollable_panel(&mut self, index: usize) -> Option<(&mut Panel, bool)> {
         let panel = self.panels.get_mut(index)?;
-        let scroll_from_top = self.boat.is_some() && !panel.showing_fastfetch();
+        let scroll_from_top = self.boat.is_some() && panel.mode != Mode::Fetch;
         let processes = matches!(&panel.last_monitor,
             Some(multitop_agent::proto::Payload::Monitor(snap)) if !snap.procs.is_empty());
         if scroll_from_top && (panel.mode != Mode::Monitor || !processes) {

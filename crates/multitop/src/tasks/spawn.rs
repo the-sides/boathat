@@ -19,16 +19,7 @@ pub fn spawn_fetch(
     tx: Sender<Msg>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
-        let status_tx = tx.clone();
-        let notify = move |text: String| {
-            let _ = status_tx.try_send(Msg::Status {
-                panel: idx,
-                gen,
-                text,
-            });
-        };
-
-        let mut stream = match connect(&server, ssh::Mode::Fetch, sort, notify).await {
+        let mut stream = match connect(&server, ssh::Mode::Fetch, sort, |_| {}).await {
             Ok(s) => s,
             Err(e) => {
                 let _ = tx

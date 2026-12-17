@@ -68,7 +68,7 @@ fn spawn_initial_tasks(
                 i,
                 crate::tasks::spawn_custom(i, gen, server, cmd, pass, dims_rx.clone(), tx.clone()),
             );
-            // Custom panels start as Fetch so the card is visible without `f`.
+            // Custom panels start as Fetch so the card is visible without `F`.
             // The monitor stream is not needed for them.
             // Note: `app.panels[i].mode` is still Monitor at this point; set
             // through mutable borrow after the loop to avoid borrow checker.
@@ -328,6 +328,8 @@ where
     // Tracks which panel list the running tasks were started for.
     let mut known_epoch = app.panels_epoch;
     let mut resize_at: Option<Instant> = None;
+    let mut fire_tick = tokio::time::interval(std::time::Duration::from_millis(66));
+    fire_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut dirty = true;
     // Set when the terminal itself fails. Reported after the killed-upgrade
     // notice rather than instead of it.
@@ -346,6 +348,12 @@ where
             .boat
             .as_mut()
             .and_then(|state| state.process_hover.get_mut().refresh_at());
+        let animate_fire = app.password_manager.is_none()
+            && app
+                .boat
+                .as_ref()
+                .and_then(crate::boat_fleet::State::fire)
+                .is_some();
 
         tokio::select! {
             update = super::boat::next(&mut boat_feed) => {
@@ -435,6 +443,9 @@ where
                 dirty = true;
             }
             () = tokio::time::sleep_until(process_refresh_at.unwrap_or_else(Instant::now)), if process_refresh_at.is_some() => {
+                dirty = true;
+            }
+            _ = fire_tick.tick(), if animate_fire => {
                 dirty = true;
             }
         }

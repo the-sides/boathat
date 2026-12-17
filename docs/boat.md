@@ -38,6 +38,10 @@ monitoring. Press `Shift+d` for Docker stats if the SSH user can read
 the Docker socket. Configured hosts stay in the grid and show up as SSH rows
 in the list. Lease, size and cost apply to Boat sandboxes.
 
+Press `Shift+F` for system info. The Fetch view stays open as boats join or
+leave. Press `f` to toggle fire behind the dashboard for this session. The
+flames appear above four running boats and grow with the fleet.
+
 ## Fleet and lifecycle
 
 - Discovery reads `boat list --all --json` every 15 seconds after the preceding

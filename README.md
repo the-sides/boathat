@@ -220,7 +220,7 @@ otherwise sit on "connecting..." with nothing behind it.
 | **s** | Back to live stats |
 | **G** | Toggle the graphs view: CPU (with core clock) and memory history per pane |
 | **u** | Show the update status view; press again to run the updates. **The run is scoped to the filter** — what is on screen is what gets upgraded |
-| **f** | Toggle the Fetch view |
+| **Shift+F** | Open the Fetch view |
 | **p** | The Ops view: health, cron, containers, the tunnel, the pools, the disk and alerts from each host's `mcp_host` |
 | **e** | Open Settings: servers, passwords, vault |
 | **/** | Filter the grid. Matches the host and user in every view, plus whatever the panes are showing right now: process names in **Stats** and **Graphs** (every process the host is running, not only the ones its table had room to draw), container names, images and status in **Docker**, the OS/kernel/model card in **Fetch**, check, job and container names and alert subjects (and why a session failed) in **Ops**, the log in **Update**. **Enter** keeps it, **ESC** clears it |

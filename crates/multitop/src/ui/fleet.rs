@@ -99,7 +99,7 @@ pub fn draw(f: &mut Frame, app: &App, index: usize, area: Rect) -> Option<usize>
         );
         return Some(0);
     }
-    let scroll = if panel.showing_fastfetch() {
+    let scroll = if panel.mode == Mode::Fetch {
         panel.scroll_offset
     } else {
         0

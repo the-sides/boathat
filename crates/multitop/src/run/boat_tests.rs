@@ -155,6 +155,78 @@ fn discovery_keeps_selection_and_scrollback_when_another_boat_is_deleted() {
 }
 
 #[test]
+fn discovery_keeps_fetch_cards_and_puts_arrivals_in_fetch() {
+    let mut app = super::super::boot::boot_boat_app(Vec::new(), View::Graphs);
+    reconcile(
+        &mut app,
+        Ok(fleet(&[("bx_a", "running"), ("bx_b", "idle")])),
+    );
+    app.toggle_fetch((100, 30));
+    let survivor = app
+        .panels
+        .iter()
+        .position(|p| p.server.host == "boat:bx_b")
+        .unwrap();
+    app.selected_panel = survivor;
+    app.panels[survivor].last_fetch = Some(multitop_agent::fetch::FetchSnapshot {
+        os: "Ubuntu".into(),
+        ..Default::default()
+    });
+    app.panels[survivor].show_body(["cached details".into()]);
+    assert!(reconcile(
+        &mut app,
+        Ok(fleet(&[
+            ("bx_a", "stopped"),
+            ("bx_b", "idle"),
+            ("bx_c", "ready")
+        ]))
+    ));
+
+    let survivor = &app.panels[app.selected_panel];
+    assert_eq!(survivor.mode, Mode::Fetch);
+    assert_eq!(survivor.last_fetch.as_ref().unwrap().os, "Ubuntu");
+    assert_eq!(survivor.view[1], "cached details");
+    let arrival = app
+        .panels
+        .iter()
+        .find(|p| p.server.host == "boat:bx_c")
+        .unwrap();
+    assert_eq!(arrival.mode, Mode::Fetch);
+    assert!(arrival.view[1].contains("Fetching"));
+    let stopped = app
+        .panels
+        .iter()
+        .find(|p| p.server.host == "boat-offline:bx_a")
+        .unwrap();
+    assert_eq!(stopped.mode, Mode::Monitor);
+    reconcile(&mut app, Ok(fleet(&[("bx_b", "idle")])));
+    assert_eq!(app.panels[app.selected_panel].mode, Mode::Fetch);
+}
+
+#[test]
+fn fire_requires_the_toggle_and_more_than_four_running_boats() {
+    let mut app = super::super::boot::boot_boat_app(Vec::new(), View::Graphs);
+    let four = [
+        ("bx_a", "running"),
+        ("bx_b", "ready"),
+        ("bx_c", "idle"),
+        ("bx_d", "running"),
+    ];
+    let mut states = four.to_vec();
+    states.push(("bx_e", "stopped"));
+    reconcile(&mut app, Ok(fleet(&states)));
+    let fire = KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE);
+    assert!(keys(fire, &mut app, (100, 30)));
+    assert!(app.boat.as_ref().unwrap().fire().is_none());
+    states[4].1 = "running";
+    reconcile(&mut app, Ok(fleet(&states)));
+    assert_eq!(app.boat.as_ref().unwrap().fire().unwrap().0, 5);
+    assert!(keys(fire, &mut app, (100, 30)));
+    assert!(app.boat.as_ref().unwrap().fire().is_none());
+    assert!(!app.in_fetch());
+}
+
+#[test]
 fn configured_ssh_host_keeps_live_metrics_and_selection_across_inventory_changes() {
     let server = Server {
         host: "homebox".into(),

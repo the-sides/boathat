@@ -175,7 +175,7 @@ impl App {
                 shown
             }
             multitop_agent::proto::Payload::Fetch(snap) => {
-                let was_showing_fastfetch = p.showing_fastfetch();
+                let first_fetch = p.last_fetch.is_none();
                 p.last_fetch = Some(snap.clone());
                 let shown = p.mode == Mode::Fetch && accepts;
                 if shown {
@@ -189,7 +189,7 @@ impl App {
                             .as_ref()
                             .is_some_and(|fleet| fleet.display.hide_memory),
                     );
-                    if snap.fastfetch.is_some() && !was_showing_fastfetch {
+                    if first_fetch {
                         p.scroll_offset = lines.len();
                     }
                     p.show_frame(lines);
@@ -250,6 +250,8 @@ impl App {
                 // far, which is what left panels showing nothing but
                 // "sudo ready" in the middle of a run.
                 p.last_upgrade.push(text);
+            } else if p.mode == Mode::Fetch && p.last_fetch.is_some() {
+                p.note(text);
             } else {
                 p.show_body(std::iter::once(text));
             }

@@ -84,7 +84,7 @@ pub(super) fn confirmation_keys(
                     let cmds = app.toggle_docker(dims);
                     execute_cmds(cmds, app, dims, tx, tasks);
                 }
-                KeyCode::Char('f' | 'F') => {
+                _ if super::handle_key::is_fetch_key(key) => {
                     app.set_show_upgrade_modal(false);
                     let cmds = app.toggle_fetch(dims);
                     execute_cmds(cmds, app, dims, tx, tasks);

@@ -305,6 +305,9 @@ impl App {
         let pal = pal.as_ref();
         let mut cmds = Vec::with_capacity(self.panels.len());
         for i in 0..self.panels.len() {
+            if crate::boat::offline(&self.panels[i].server.host) {
+                continue;
+            }
             let gen = self.bump(i);
             let p = &mut self.panels[i];
             p.mode = Mode::Fetch;
@@ -320,9 +323,7 @@ impl App {
                         .as_ref()
                         .is_some_and(|fleet| fleet.display.hide_memory),
                 );
-                if snap.fastfetch.is_some() {
-                    p.scroll_offset = lines.len();
-                }
+                p.scroll_offset = lines.len();
                 p.show_frame(lines);
             } else {
                 p.show_body(std::iter::once(format!(

@@ -268,12 +268,12 @@ async fn a_view_switch_during_an_upgrade_keeps_the_upgrade_tracked() {
     );
     assert!(tasks.upgrades[0].is_some(), "the upgrade must have started");
 
-    // `f` -- Fetch -- while that upgrade is running.
+    // Shift+F -- Fetch -- while that upgrade is running.
     let (_dims_tx, dims_rx) = tokio::sync::watch::channel((80u16, 24u16));
     multitop::run::handle_key(
         crossterm::event::KeyEvent::new_with_kind(
-            crossterm::event::KeyCode::Char('f'),
-            crossterm::event::KeyModifiers::NONE,
+            crossterm::event::KeyCode::Char('F'),
+            crossterm::event::KeyModifiers::SHIFT,
             crossterm::event::KeyEventKind::Press,
         ),
         &mut app,

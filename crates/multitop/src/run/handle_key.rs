@@ -16,6 +16,12 @@ use super::palette::execute_palette_command;
 use super::tasks::Tasks;
 use multitop_agent::SortBy;
 
+pub(super) fn is_fetch_key(key: KeyEvent) -> bool {
+    matches!(key.modifiers, KeyModifiers::NONE | KeyModifiers::SHIFT)
+        && (key.code == KeyCode::Char('F')
+            || (key.code == KeyCode::Char('f') && key.modifiers == KeyModifiers::SHIFT))
+}
+
 /// Dispatch one key press.
 ///
 /// Public so integration tests can drive the real key path rather than calling
@@ -74,7 +80,7 @@ pub fn handle_key(
         return;
     }
     let cmds = match key.code {
-        KeyCode::Char('f' | 'F') => app.toggle_fetch(dims),
+        _ if is_fetch_key(key) => app.toggle_fetch(dims),
         KeyCode::Char('d') if app.boat.is_none() => app.toggle_docker(dims),
         KeyCode::Char('D')
             if app.boat.is_none()

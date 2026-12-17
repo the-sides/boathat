@@ -188,8 +188,8 @@ async fn event_loop_processes_key_events() {
         (100, 30),
         vec![
             Event::Key(KeyEvent::new_with_kind(
-                KeyCode::Char('f'),
-                KeyModifiers::NONE,
+                KeyCode::Char('F'),
+                KeyModifiers::SHIFT,
                 KeyEventKind::Press,
             )),
             Event::Key(KeyEvent::new_with_kind(

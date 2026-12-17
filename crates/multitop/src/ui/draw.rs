@@ -140,6 +140,7 @@ fn draw_frame(f: &mut Frame, app: &mut App) {
     }
     if app.boat.as_ref().is_some_and(|state| state.list_open) {
         super::boat_list::draw(f, app);
+        super::fire::draw(f, app);
         draw_modals(f, app);
         return;
     }
@@ -153,6 +154,7 @@ fn draw_frame(f: &mut Frame, app: &mut App) {
     let theme = &*theme;
     if shown.is_empty() {
         draw_no_matches(f, app, theme);
+        super::fire::draw(f, app);
         draw_modals(f, app);
         return;
     }
@@ -207,6 +209,7 @@ fn draw_frame(f: &mut Frame, app: &mut App) {
         .or_else(|| app.panels.first())
         .map_or(crate::app::Mode::Monitor, |p| p.mode);
 
+    super::fire::draw(f, app);
     f.render_widget(
         Paragraph::new(keybar_content(app, theme, keybar.width, active_mode))
             .style(Style::default().bg(bg_color)),
