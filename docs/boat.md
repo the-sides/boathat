@@ -56,6 +56,10 @@ in the list. Lease, size and cost apply to Boat sandboxes.
   disappear on the next discovery.
 - Sandbox IDs identify boats across name and address changes. Connections use
   `boat ssh <id>` so Boat handles SSH key authorization and current destinations.
+- **HIGH SCORE** pops up when discovery finds more boats running at once than
+  ever observed on this machine. It counts running, ready and idle boats in
+  the full fleet. The record survives restarts in `boat-high-score` beside your
+  Boat config. Click **Dismiss** or press `Esc` or `Enter` to close the popup.
 - The dashboard never creates, resumes, stops or deletes boats automatically.
 - Failed discovery keeps the previous fleet and displays a stale-inventory note.
   An incomplete paginated response is refused instead of silently losing boats.

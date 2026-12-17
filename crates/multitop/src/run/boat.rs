@@ -10,6 +10,7 @@ use crate::panel::{Mode, Panel};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 
 mod feed;
+mod high_score;
 pub(super) use feed::{next, Feed};
 
 const STALE: &str = "Boat discovery unavailable; fleet state may be stale: ";
@@ -166,6 +167,23 @@ fn toggle_tim_mode(app: &mut App, in_stats_view: bool) {
     }
 }
 
+pub(super) fn high_score_keys(key: KeyEvent, app: &mut App) -> bool {
+    if app.visible_boat_high_score().is_none() {
+        return false;
+    }
+    match key.code {
+        KeyCode::Esc | KeyCode::Enter => {
+            if let Some(state) = &mut app.boat {
+                state.new_high_score = None;
+            }
+        }
+        KeyCode::Char('q' | 'Q') => app.request_quit(),
+        KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => app.request_quit(),
+        _ => {}
+    }
+    true
+}
+
 /// Boat-specific keys. Run after text entry and confirmation have had a turn.
 pub(super) fn keys(key: KeyEvent, app: &mut App, dims: (u16, u16)) -> bool {
     let in_stats_view = View::current(app) == Some(View::Stats);
@@ -270,11 +288,23 @@ pub(super) fn keys(key: KeyEvent, app: &mut App, dims: (u16, u16)) -> bool {
 /// The list scrolls independently. A click in the grid can dismiss a dead tile.
 pub(super) fn handle_mouse(app: &mut App, mouse: MouseEvent, size: Option<(u16, u16)>) -> bool {
     use crossterm::event::MouseButton;
+    let high_score_visible = app.visible_boat_high_score().is_some();
     let Some(state) = &mut app.boat else {
         return false;
     };
-    state.process_hover.get_mut().pointer =
-        Some(ratatui::layout::Position::new(mouse.column, mouse.row));
+    let pointer = ratatui::layout::Position::new(mouse.column, mouse.row);
+    state.process_hover.get_mut().pointer = Some(pointer);
+    if high_score_visible {
+        if mouse.kind == MouseEventKind::Down(MouseButton::Left)
+            && state
+                .high_score_dismiss
+                .get()
+                .is_some_and(|area| area.contains(pointer))
+        {
+            state.new_high_score = None;
+        }
+        return true;
+    }
     if state.list_open {
         match mouse.kind {
             MouseEventKind::ScrollUp => state.list_scroll = state.list_scroll.saturating_sub(3),

@@ -57,6 +57,8 @@ pub struct State {
     pub list_scroll: usize,
     pub discovery_notice: Option<String>,
     pub discovered: bool,
+    pub(crate) new_high_score: Option<usize>,
+    pub(crate) high_score_dismiss: std::cell::Cell<Option<ratatui::layout::Rect>>,
     dismissed: BTreeSet<String>,
     /// T3 Code catalogs from the fleet, keyed by the host that supplied each one.
     pub(crate) threads: std::sync::Arc<crate::t3::Catalogs>,

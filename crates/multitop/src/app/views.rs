@@ -396,6 +396,22 @@ impl App {
         self.quit_armed
     }
 
+    pub(crate) fn visible_boat_high_score(&self) -> Option<usize> {
+        let score = self.boat.as_ref()?.new_high_score?;
+        if self.overlay != Overlay::None
+            || self.active_confirm().is_some()
+            || self.password_manager.is_some()
+            || self.is_filtering()
+            || self.vault_creating()
+            || self.vault_awaiting_biometric()
+            || self.vault_verifying()
+            || self.show_vault_password_prompt()
+        {
+            return None;
+        }
+        Some(score)
+    }
+
     #[must_use]
     pub const fn active_confirm(&self) -> Option<Confirm> {
         if self.quit_armed {

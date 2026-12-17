@@ -1,5 +1,7 @@
 //! Background reads for fleet inventory, usage, and T3 thread catalogs.
 
+use std::path::PathBuf;
+
 use crate::app::App;
 use crate::boat::{Sandbox, Usage, USAGE_INTERVAL};
 use crate::boat_fleet::panel_key;
@@ -8,7 +10,7 @@ use crate::t3::{self, Catalogs};
 use tokio::sync::{mpsc, watch};
 use tokio::task::{JoinHandle, JoinSet};
 
-use super::reconcile;
+use super::{high_score::HighScore, reconcile};
 
 const USAGE_CONCURRENCY: usize = 4;
 const THREAD_CONCURRENCY: usize = 4;
@@ -21,13 +23,14 @@ pub(in crate::run) enum Update {
 
 pub(in crate::run) struct Feed {
     rx: mpsc::Receiver<Update>,
+    high_score: HighScore,
     usage_targets: watch::Sender<Vec<String>>,
     thread_targets: watch::Sender<Vec<Server>>,
     task: JoinHandle<()>,
 }
 
 impl Feed {
-    pub fn start(app: &App) -> Self {
+    pub fn start(app: &App, high_score_path: PathBuf) -> Self {
         let (tx, rx) = mpsc::channel(1);
         let (usage_targets, targets) = watch::channel(Vec::new());
         let (thread_targets, servers) = watch::channel(thread_servers(app));
@@ -41,15 +44,25 @@ impl Feed {
         });
         Self {
             rx,
+            high_score: HighScore::new(high_score_path),
             usage_targets,
             thread_targets,
             task,
         }
     }
 
-    pub fn apply(&self, app: &mut App, update: Update) -> bool {
+    pub fn apply(&mut self, app: &mut App, update: Update) -> bool {
         match update {
             Update::Inventory(inventory) => {
+                if let (Ok(boats), Some(state)) = (&inventory, &mut app.boat) {
+                    match self.high_score.observe(boats) {
+                        Ok(Some(score)) => state.new_high_score = Some(score),
+                        Ok(None) => {}
+                        Err(error) => {
+                            crate::diag::report(&format!("Cannot save Boat high score: {error}"));
+                        }
+                    }
+                }
                 reconcile(app, inventory);
                 self.sync_usage_targets(app);
                 self.sync_thread_targets(app);

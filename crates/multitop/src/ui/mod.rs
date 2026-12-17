@@ -8,6 +8,7 @@ mod fleet_stats;
 mod fleet_stats_style;
 mod fleet_tim;
 pub(crate) mod group_kill_modal;
+mod high_score;
 mod keybar;
 mod keybar_confirm;
 mod layout;

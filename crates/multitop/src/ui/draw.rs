@@ -109,9 +109,15 @@ fn draw_modals(f: &mut Frame, app: &App) {
 pub fn draw(f: &mut Frame, app: &mut App) {
     if let Some(state) = &mut app.boat {
         state.group_kill_buttons.set(None);
+        state.high_score_dismiss.set(None);
         state.process_hover.get_mut().begin_frame();
     }
     draw_frame(f, app);
+    if let (Some(score), Some(state)) = (app.visible_boat_high_score(), &app.boat) {
+        state
+            .high_score_dismiss
+            .set(super::high_score::draw(f, score, &app.current_theme()));
+    }
     if let Some(state) = &mut app.boat {
         state.process_hover.get_mut().finish_frame();
     }

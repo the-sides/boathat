@@ -55,7 +55,7 @@ pub fn handle_key(
         return;
     }
 
-    if overlay_keys(key, app, dims, tx, tasks) {
+    if super::boat::high_score_keys(key, app) || overlay_keys(key, app, dims, tx, tasks) {
         return;
     }
     if confirmation_keys(key, app, dims, tx, tasks) {

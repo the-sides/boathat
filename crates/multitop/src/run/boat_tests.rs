@@ -13,6 +13,36 @@ fn fleet(states: &[(&str, &str)]) -> Vec<Sandbox> {
 }
 
 #[test]
+fn boat_high_score_survives_restarts_and_ignores_ties_and_stopped_boats() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("preferences/boat-high-score");
+    let mut score = high_score::HighScore::new(path.clone());
+    let two = fleet(&[("bx_a", "running"), ("bx_b", "idle"), ("bx_c", "stopped")]);
+    let three = fleet(&[("bx_a", "running"), ("bx_b", "idle"), ("bx_c", "ready")]);
+
+    assert_eq!(score.observe(&[]).unwrap(), None);
+    assert_eq!(score.observe(&two).unwrap(), Some(2));
+    let mut restarted = high_score::HighScore::new(path.clone());
+    assert_eq!(restarted.observe(&two).unwrap(), None);
+    assert_eq!(restarted.observe(&three).unwrap(), Some(3));
+    assert_eq!(score.observe(&three).unwrap(), None);
+    assert_eq!(score.observe(&two).unwrap(), None);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "3\n");
+}
+
+#[test]
+fn boat_high_score_retries_a_contended_write_even_after_boats_stop() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("boat-high-score");
+    let lock = std::fs::File::create(path.with_extension("lock")).unwrap();
+    lock.lock().unwrap();
+    let mut score = high_score::HighScore::new(path);
+    assert_eq!(score.observe(&fleet(&[("bx_a", "ready")])).unwrap(), None);
+    drop(lock);
+    assert_eq!(score.observe(&[]).unwrap(), Some(1));
+}
+
+#[test]
 fn boat_view_round_trips_to_the_next_session() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("preferences/boat-view");
