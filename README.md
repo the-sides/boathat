@@ -27,7 +27,9 @@ cd boathat
 
 Run `boathat update` to fetch the latest `main` and rebuild. When it finishes,
 run `boathat` to open the new build. From the checkout, use `./boathat update`
-and `./boathat`. The update requires a clean `main` checkout and fast-forwards it.
+and `./boathat`. The updater fast-forwards a clean `main` checkout. If the
+checkout has local changes or is on another branch, it builds GitHub `main`
+separately and installs the new binary after the build succeeds.
 
 If you have an older launcher, set up the new command once from any directory.
 

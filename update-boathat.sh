@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Find an existing Boathat checkout, fast-forward main, and rebuild.
+# Find an existing Boathat checkout and build the latest GitHub main.
 set -eo pipefail
 
 usage() {
@@ -75,6 +75,13 @@ install_launcher() {
     esac
 }
 
+cleanup() {
+    if [[ -n "$source_dir" ]]; then
+        rm -rf -- "$source_dir"
+    fi
+    rmdir -- "$lock"
+}
+
 mode=launch
 case ${1-} in
     -h|--help) usage; exit 0 ;;
@@ -114,19 +121,38 @@ else
     esac
 fi
 
-branch=$(git -C "$checkout" branch --show-current)
-[[ "$branch" == main ]] || fail "$checkout is on ${branch:-a detached HEAD}. Use a Boathat checkout on main."
-changes=$(git -C "$checkout" status --porcelain)
-[[ -z "$changes" ]] || fail "$checkout has local changes. Commit or set them aside before updating."
 remote=$(boathat_remote "$checkout") || fail 'The Boathat GitHub remote is missing.'
+target="$checkout/target"
+mkdir -p -- "$target"
+lock="$target/.boathat-update.lock"
+source_dir=
+mkdir -- "$lock" 2>/dev/null || fail "An update could not lock $lock. Check whether an update is already running."
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 printf 'Updating %s\n' "$checkout"
 cd -- "$checkout"
 git fetch "$remote" refs/heads/main
-git merge-base --is-ancestor HEAD FETCH_HEAD || fail 'Local main has commits outside GitHub main. This checkout needs a manual update.'
-git merge --ff-only FETCH_HEAD
-# The repo's launcher reads target/release even when Cargo has a global target dir.
-CARGO_TARGET_DIR="$checkout/target" ./build.sh
+latest=$(git rev-parse --verify 'FETCH_HEAD^{commit}')
+branch=$(git branch --show-current)
+changes=$(git status --porcelain --untracked-files=normal)
+if [[ "$branch" == main && -z "$changes" ]] &&
+    git merge-base --is-ancestor HEAD "$latest" && git merge --ff-only "$latest"; then
+    # The launcher reads target/release even when Cargo has a global target dir.
+    CARGO_TARGET_DIR="$target" ./build.sh
+else
+    printf 'Building GitHub main separately to preserve your local checkout.\n'
+    source_dir=$(mktemp -d "$target/.boathat-source.XXXXXX")
+    build_target="$target/boathat-update-build"
+    git archive "$latest" | tar -x -C "$source_dir"
+    CARGO_TARGET_DIR="$build_target" "$source_dir/build.sh"
+    mkdir -p -- "$target/release"
+    "$source_dir/install.sh" --bin "$build_target/release/multitop" --prefix "$target/release"
+fi
+
+cleanup
+trap - EXIT INT TERM
 case $mode in
     --no-launch) printf '\nBoathat is up to date. Run boathat to open it.\n' ;;
     --install-launcher) install_launcher ;;
